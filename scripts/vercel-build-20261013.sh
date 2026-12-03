@@ -72,3 +72,12 @@ python scripts/check_desktop_html.py
 node --check cash-print-closure-guard.js
 python scripts/apply_cash_print_closure_guard_20261123.py
 python scripts/check_desktop_html.py
+
+# Occhiali 20261203: scheda «Riparazione occhiale» con lavori e prezzi liberi (anche 0), riferimenti RIP-n/aa, busta
+# in Laboratorio e voce nel carrello; costo 0 nella scheda LAC; in Cassa «Consegna senza scontrino» quando le voci
+# scelte valgono € 0,00 (API optyker_eyewear_repair_api e optyker_cash_free_delivery_api).
+node --check eyewear-repair.js
+node --check cash-free-delivery.js
+python scripts/apply_eyewear_repair_20261203.py
+node --check _site/cash-register.js
+python scripts/check_desktop_html.py
