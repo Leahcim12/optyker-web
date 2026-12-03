@@ -78,8 +78,7 @@ const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
 
     // Excel di un anno dalla pagina reale.
     await page.waitForSelector('#opnDays');
-    await page.selectOption('#opnExportKind', 'year');
-    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act="excel"]')]);
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-export="year"]')]);
     const book = fx.readXlsx(fs.readFileSync(await dl.path()));
     assert.match(dl.suggestedFilename(), /^Prima nota \d{4}\.xlsx$/);
     assert.equal(book.names[0], 'Riepilogo');

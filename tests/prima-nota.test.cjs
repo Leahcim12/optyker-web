@@ -41,8 +41,7 @@ const PAGE = '<!doctype html><html lang="it"><head><meta charset="utf-8"><title>
     return (await page.locator(rowSel + ' td').nth(i).innerText()).trim();
   }
   async function download(kind) {
-    await page.selectOption('#opnExportKind', kind);
-    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act="excel"]')]);
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-export="' + kind + '"]')]);
     const file = await dl.path();
     return {name: dl.suggestedFilename(), book: fx.readXlsx(fs.readFileSync(file))};
   }
@@ -103,8 +102,11 @@ const PAGE = '<!doctype html><html lang="it"><head><meta charset="utf-8"><title>
     await page.click('[data-go="today"]'); await page.waitForSelector('#opnDays');
     assert.ok(await page.locator('[data-go="next"]').isDisabled(), 'niente mesi futuri');
 
-    // Excel del mese: foglio con riporto, totale e da riportare (formule), movimenti e cassa contanti.
+    // Excel: «Scarica tutto» è il pulsante principale; accanto l'anno e il solo mese visualizzato.
     await page.selectOption('#opnYear', '2026'); await page.selectOption('#opnMonth', '11'); await page.waitForSelector('tr[data-day="2026-11-02"]');
+    assert.deepEqual((await page.locator('#opnMain [data-export]').allInnerTexts()).map((t) => t.trim()), ['Scarica tutto', 'Anno 2026', 'Solo novembre 2026']);
+    assert.equal(await page.locator('#opnMain .opnBtnPrimary[data-export]').getAttribute('data-export'), 'all');
+    // Excel del mese: foglio con riporto, totale e da riportare (formule), movimenti e cassa contanti.
     const before = calls.length;
     const month = await download('month');
     assert.equal(calls.length, before, 'il mese già aperto non viene richiesto di nuovo');

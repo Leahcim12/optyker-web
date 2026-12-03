@@ -70,7 +70,7 @@ def main():
             target.write_text(patch_billing(target.read_text(encoding='utf-8'), alias + '/billing-admin.js'), encoding='utf-8')
 
     (SITE / 'prima-nota-version.json').write_text(json.dumps({
-        'release': '20261203-primanota1',
+        'release': '20261203-primanota2',
         'file': name,
         'sha256': digest,
         'api': 'optyker-prima-nota-api',

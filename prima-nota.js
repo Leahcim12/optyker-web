@@ -1,11 +1,12 @@
-/* Optyker · Amministrazione · Prima nota · 20261203-primanota1
+/* Optyker · Amministrazione · Prima nota · 20261203-primanota2
  * OPTYKER_PRIMA_NOTA_20261203
- * Voce «Prima nota» nella barra di Amministrazione:
+ * Voce «Prima nota» nella barra di Amministrazione (account Amministratore):
  *  - incassi giorno per giorno divisi per metodo (Contanti, POS / Carte, PagoDil, PagoLight, Alma, Bonifico, Altro);
  *  - riporto: in alto i totali dal 1° gennaio al mese precedente, in fondo il progressivo da riportare al mese dopo;
  *  - si passa da un mese all'altro con le frecce o con Anno e Mese, fino al primo giorno registrato (anche in Focus);
  *  - cassa contanti dalle chiusure: fondo, contati, cassaforte, banca e fondo riportato al giorno dopo;
- *  - Excel (.xlsx) del mese, dell'anno o di tutti i mesi: un foglio per mese con riporto, riepilogo, movimenti e cassa.
+ *  - Excel (.xlsx): «Scarica tutto» (tutti i mesi in un file: riepilogo, un foglio per mese con riporto, movimenti e
+ *    cassa), oppure solo l'anno o solo il mese visualizzato.
  * Prima del passaggio a Optyker (12/09/2026) la cassa era su Focus: per quei giorni c'è il totale incassato
  * (colonna «Focus»), perché l'esportazione di Focus non contiene la divisione per metodo.
  * Dati: API optyker-prima-nota-api con il token di Amministrazione (lo stesso di Corrispettivi). */
@@ -14,7 +15,7 @@
   if(window.__OPTYKER_PRIMA_NOTA_20261203__)return;
   window.__OPTYKER_PRIMA_NOTA_20261203__=true;
 
-  var VERSION='20261203-primanota1';
+  var VERSION='20261203-primanota2';
   var API='https://whgziwaegjzqsgcntesr.supabase.co/functions/v1/optyker-prima-nota-api';
   var TOKEN_KEY='optyker_billing_admin_token';
   var NAV_ID='optykerPrimaNotaNav',PANEL_ID='optykerPrimaNotaPanel';
@@ -37,7 +38,7 @@
   var STAGES={deposit:'Acconto',balance:'Saldo',delivery_balance:'Saldo alla consegna',full:'Pagamento'};
   var METHOD_LABEL={cash:'Contanti',card:'POS / Carte',mixed:'Contanti + carta',pagodil:'PagoDil',pagolight:'PagoLight',alma:'Alma',bank:'Bonifico',transfer:'Bonifico',other:'Altro'};
 
-  var S={active:false,year:0,month:0,data:null,meta:null,error:'',loading:false,seq:0,day:'',exporting:false,exportKind:'month'};
+  var S={active:false,year:0,month:0,data:null,meta:null,error:'',loading:false,seq:0,day:'',exporting:''};
 
   /* ---------- Utilità ---------- */
   function E(id){return document.getElementById(id)}
@@ -135,7 +136,7 @@
     '.opnBtn{padding:10px 14px;border:1px solid #d4d4d8;border-radius:10px;background:#fff;color:#18181b;font:inherit;font-weight:800;cursor:pointer;line-height:1.1}'+
     '.opnBtn:hover{background:#f4f4f5}.opnBtn:disabled{opacity:.45;cursor:default}.opnBtnDark{background:#18181b;border-color:#18181b;color:#fff}'+
     '.opnBtnPrimary{background:#8C1D33;border-color:#8C1D33;color:#fff}.opnBtnPrimary:hover{background:#7a182c}.opnBtnArrow{min-width:44px;font-size:18px;padding:8px 12px}'+
-    '.opnSpacer{flex:1 1 auto}.opnExport{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}'+
+    '.opnSpacer{flex:1 1 auto}.opnExport{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.opnExportLabel{font-size:12px;font-weight:700;color:#52525b;margin-right:2px}'+
     '.opnKpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px;margin:0 0 16px}'+
     '.opnKpi{border:1px solid #e4e4e7;border-radius:14px;padding:12px 14px;background:#fafaf9;min-width:0}'+
     '.opnKpi span{display:block;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#71717a}'+
@@ -239,10 +240,17 @@
   /* ---------- Disegno ---------- */
   function yearOptions(){var b=bounds(),h='',y;for(y=b.lastY;y>=b.firstY;y--)h+='<option value="'+y+'"'+(y===S.year?' selected':'')+'>'+y+'</option>';if(S.year<b.firstY||S.year>b.lastY)h+='<option value="'+S.year+'" selected>'+S.year+'</option>';return h}
   function monthOptions(){var h='',m;for(m=1;m<=12;m++)h+='<option value="'+m+'"'+(m===S.month?' selected':'')+'>'+MONTHS[m]+'</option>';return h}
-  function exportOptions(){
-    var first=S.meta&&parts(S.meta.first_day),since=first?' (da '+MONTHS_LOW[first.m]+' '+first.y+')':'';
-    var o=[['month','Mese visualizzato · '+MONTHS[S.month]+' '+S.year],['year','Anno '+S.year+' · tutti i mesi'],['all','Tutti i mesi'+since]];
-    return o.map(function(x){return '<option value="'+x[0]+'"'+(S.exportKind===x[0]?' selected':'')+'>'+esc(x[1])+'</option>'}).join('')
+  function exportButton(kind,label,title,primary){
+    var busy=S.exporting===kind;
+    return '<button type="button" class="opnBtn'+(primary?' opnBtnPrimary':'')+'" data-export="'+kind+'" title="'+esc(title)+'"'+(S.exporting?' disabled':'')+'>'+(busy?'Preparazione…':esc(label))+'</button>'
+  }
+  function exportButtons(){
+    var first=S.meta&&parts(S.meta.first_day),since=first?MONTHS_LOW[first.m]+' '+first.y:'il primo mese registrato';
+    return '<div class="opnExport" role="group" aria-label="Scarica in Excel"><span class="opnExportLabel">Scarica in Excel</span>'+
+      exportButton('all','Scarica tutto','Tutti i mesi da '+since+' a oggi in un solo file: riepilogo, un foglio per mese, movimenti e cassa contanti',true)+
+      exportButton('year','Anno '+S.year,'Solo i mesi del '+S.year+', con riepilogo, movimenti e cassa contanti',false)+
+      exportButton('month','Solo '+MONTHS_LOW[S.month]+' '+S.year,'Solo il mese visualizzato, con movimenti e cassa contanti',false)+
+    '</div>'
   }
   function head(){
     var b=bounds(),k=ymKey(S.year,S.month),pv=prevYm(S.year,S.month),nx=nextYm(S.year,S.month);
@@ -256,8 +264,7 @@
         '<button type="button" class="opnBtn" data-go="today">Mese corrente</button>'+
         '<button type="button" class="opnBtn opnBtnDark" data-act="reload"'+(S.loading?' disabled':'')+'>'+(S.loading?'Caricamento…':'Aggiorna')+'</button>'+
         '<span class="opnSpacer"></span>'+
-        '<div class="opnExport"><label>Excel<select id="opnExportKind">'+exportOptions()+'</select></label>'+
-        '<button type="button" class="opnBtn opnBtnPrimary" data-act="excel"'+(S.exporting?' disabled':'')+'>'+(S.exporting?'Preparazione…':'Scarica Excel')+'</button></div>'+
+        exportButtons()+
       '</div>'
   }
   function kpis(mo){
@@ -378,10 +385,12 @@
       if(w==='prev'){var a=prevYm(y,m);go(a.y,a.m)}else if(w==='next'){var b=nextYm(y,m);go(b.y,b.m)}else{var tt=romeToday();go(tt.y,tt.m)}
       return
     }
+    var x=t.closest('[data-export]');
+    if(x&&!x.disabled){exportExcel(x.getAttribute('data-export'));return}
     var a2=t.closest('[data-act]');
     if(a2&&!a2.disabled){
       var act=a2.getAttribute('data-act');
-      if(act==='reload')load();else if(act==='excel')exportExcel();else if(act==='closeDay'){S.day='';render()}
+      if(act==='reload')load();else if(act==='closeDay'){S.day='';render()}
       return
     }
     var tr=t.closest('tr[data-day]');if(tr)selectDay(tr.getAttribute('data-day'))
@@ -390,7 +399,6 @@
     var t=ev.target;if(!t)return;
     if(t.id==='opnYear'){go(Number(t.value),S.month)}
     else if(t.id==='opnMonth'){go(S.year,Number(t.value))}
-    else if(t.id==='opnExportKind'){S.exportKind=t.value}
   }
 
   /* ---------- Excel (.xlsx) senza librerie esterne ---------- */
@@ -690,18 +698,18 @@
     if(!ps||ymKey(pe.y,pe.m)>=ymKey(ps.y,ps.m))sheets.push(cashSheet(data.days||[],meta,data.fund_in,'Prima nota · Cassa contanti · '+range.label));
     return {file:range.file+'.xlsx',sheets:sheets}
   }
-  function exportExcel(){
+  function exportExcel(kind){
     if(S.exporting)return;
-    var kind=(E('opnExportKind')&&E('opnExportKind').value)||S.exportKind||'month';S.exportKind=kind;
+    kind=kind==='year'||kind==='month'?kind:'all';
     var range=exportRange(kind);
-    S.exporting=true;render();
+    S.exporting=kind;render();
     var ready=kind==='month'&&S.data&&S.data.from===range.from&&S.data.to===range.to?Promise.resolve(S.data):api({from:range.from,to:range.to,movements:true});
     ready.then(function(data){
       var wb=buildWorkbook(kind,data);
       XL.download(wb.file,wb.sheets);
       toast('Excel scaricato: '+wb.file,'ok')
     }).catch(function(e){toast('Excel non scaricato: '+(e&&e.message||'errore'),'error')})
-      .finally(function(){S.exporting=false;render()})
+      .finally(function(){S.exporting='';render()})
   }
 
   /* ---------- Avvio ---------- */
