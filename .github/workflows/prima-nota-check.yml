@@ -1,0 +1,102 @@
+name: Verifica Prima nota (Amministrazione)
+on:
+  push:
+    branches: [prima-nota, main]
+    paths:
+      - 'prima-nota.js'
+      - 'scripts/apply_prima_nota_20261203.py'
+      - 'scripts/vercel-build-20261013.sh'
+      - 'supabase/migrations/20261203115635_prima_nota_admin.sql'
+      - 'supabase/functions/optyker-prima-nota-api/**'
+      - 'tests/prima-nota*'
+      - 'tests/prima-nota-db/**'
+      - '.github/workflows/prima-nota-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture_only
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: fixture_only
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Funzione optyker_prima_nota su PostgreSQL con dati sintetici
+        run: |
+          psql -v ON_ERROR_STOP=1 -q -f tests/prima-nota-db/schema.sql
+          psql -v ON_ERROR_STOP=1 -q -f supabase/migrations/20261203115635_prima_nota_admin.sql
+          psql -v ON_ERROR_STOP=1 -At -f tests/prima-nota-db/regression.sql
+      - name: Build the exact Vercel artifact
+        env:
+          VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
+        run: |
+          python3 -m py_compile scripts/apply_prima_nota_20261203.py
+          bash scripts/vercel-build-20261013.sh
+          test -s _site/prima-nota-version.json
+          for f in _site/index.html _site/gestionale-v2/index.html _site/gestionale-v3/index.html; do
+            test "$(grep -o 'id="optykerPrimaNotaJs"' "$f" | wc -l)" = 1 || { echo "$f: Prima nota non presente una sola volta"; exit 1; }
+          done
+          grep -q "optykerPrimaNotaNav:'optykerPrimaNotaPanel'" _site/billing-admin.js
+          ls _site/prima-nota.*.js
+      - name: Install isolated browser
+        run: |
+          npm install --prefix /tmp/browser playwright@1.55.0
+          /tmp/browser/node_modules/.bin/playwright install --with-deps chromium
+      - name: Prima nota su pagina sintetica (API simulata, nessun dato reale)
+        env:
+          NODE_PATH: /tmp/browser/node_modules
+          PRIMA_NOTA_SCREENSHOT: prima-nota-check/sintetica.png
+        run: |
+          mkdir -p prima-nota-check
+          node tests/prima-nota.test.cjs
+      - name: Prima nota sulla pagina reale (accesso e API simulati, nessun dato reale)
+        env:
+          NODE_PATH: /tmp/browser/node_modules
+          PRIMA_NOTA_REAL_SCREENSHOT: prima-nota-check/pagina-reale.png
+        run: node tests/prima-nota-real-page.browser.cjs _site
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prima-nota-check
+          path: prima-nota-check/
+          retention-days: 3
+
+  live:
+    # Dopo la pubblicazione su main: la pagina di optyker.it carica la Prima nota e l'API risponde solo con il token.
+    if: github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: optyker.it carica la Prima nota e l'API rifiuta le richieste senza token
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsSL "https://www.optyker.it/?v=${GITHUB_SHA}" -o page.html && grep -q 'id="optykerPrimaNotaJs"' page.html; then
+              code=$(curl -s -o api.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+                --data '{"action":"prima_nota","payload":{"from":"2026-11-01","to":"2026-11-30"}}' \
+                https://whgziwaegjzqsgcntesr.supabase.co/functions/v1/optyker-prima-nota-api)
+              test "$code" = 401 || { echo "API senza token: $code"; cat api.json; exit 1; }
+              echo 'Pagina pubblicata con la Prima nota; API protetta dal token di Amministrazione'
+              exit 0
+            fi
+            sleep 20
+          done
+          echo 'Pagina pubblicata senza Prima nota' >&2
+          exit 1

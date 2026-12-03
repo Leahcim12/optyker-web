@@ -53,6 +53,12 @@ node --check lab-ready-notice.js
 python scripts/apply_lab_ready_notice_20261127.py
 python scripts/check_desktop_html.py
 
+# Amministrazione 20261203: voce «Prima nota» (incassi giorno per giorno per metodo, riporto mese per mese, cassa
+# contanti, Excel di mese, anno o tutti i mesi; API optyker-prima-nota-api). Resta aperta tra le sezioni di Amministrazione.
+node --check prima-nota.js
+python scripts/apply_prima_nota_20261203.py
+python scripts/check_desktop_html.py
+
 # Agenda 20261111: «Forza appuntamento» anche con studio o operatore occupato (avviso prima della conferma).
 python scripts/apply_agenda_force_occupied_20261111.py
 python scripts/check_desktop_html.py
