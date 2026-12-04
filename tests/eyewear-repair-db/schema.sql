@@ -1,6 +1,6 @@
 -- Riparazioni e consegna senza scontrino: schema minimo per provare la migrazione su un PostgreSQL vuoto.
 -- Tabelle ridotte alle colonne usate; funzioni e trigger già presenti nel database copiati così come sono
--- (stato prima della migrazione 20261203204500). Solo dati sintetici.
+-- (stato prima della migrazione 20261204084729). Solo dati sintetici.
 do $$ begin
   if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
   if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;

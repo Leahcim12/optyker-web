@@ -8,7 +8,7 @@ on:
       - 'lab-ready-notice.js'
       - 'scripts/apply_eyewear_repair_20261203.py'
       - 'scripts/vercel-build-20261013.sh'
-      - 'supabase/migrations/20261203204500_eyewear_repair_free_delivery.sql'
+      - 'supabase/migrations/20261204084729_eyewear_repair_free_delivery.sql'
       - 'tests/eyewear-repair*'
       - 'tests/eyewear-repair-db/**'
       - '.github/workflows/eyewear-repair-check.yml'
@@ -42,10 +42,10 @@ jobs:
       - name: Riparazioni, numerazione RIP-n/aa e consegna a € 0 su PostgreSQL (dati sintetici)
         run: |
           psql -v ON_ERROR_STOP=1 -q -f tests/eyewear-repair-db/schema.sql
-          psql -v ON_ERROR_STOP=1 -q -f supabase/migrations/20261203204500_eyewear_repair_free_delivery.sql
+          psql -v ON_ERROR_STOP=1 -q -f supabase/migrations/20261204084729_eyewear_repair_free_delivery.sql
           psql -v ON_ERROR_STOP=1 -At -f tests/eyewear-repair-db/regression.sql
           # La migrazione si può riapplicare senza errori.
-          psql -v ON_ERROR_STOP=1 -q -f supabase/migrations/20261203204500_eyewear_repair_free_delivery.sql
+          psql -v ON_ERROR_STOP=1 -q -f supabase/migrations/20261204084729_eyewear_repair_free_delivery.sql
       - name: Funzioni del modulo (prezzi, importi, Laboratorio, stampa, costo LAC)
         run: node --test tests/eyewear-repair.test.cjs
       - name: Build the exact Vercel artifact

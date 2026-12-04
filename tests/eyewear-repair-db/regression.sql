@@ -1,4 +1,4 @@
--- Riparazioni (RIP-n/aa) e consegna senza scontrino: prove sulla migrazione 20261203204500 con dati sintetici.
+-- Riparazioni (RIP-n/aa) e consegna senza scontrino: prove sulla migrazione 20261204084729 con dati sintetici.
 -- Ogni controllo fallito interrompe lo script (psql -v ON_ERROR_STOP=1).
 \set ON_ERROR_STOP 1
 set client_min_messages = warning;
