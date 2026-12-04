@@ -61,7 +61,7 @@ function when(iso) {
   return t.toLocaleDateString('it-IT', Object.assign({ day: '2-digit', month: '2-digit' }, o)) + ' alle ' +
     t.toLocaleTimeString('it-IT', Object.assign({ hour: '2-digit', minute: '2-digit' }, o));
 }
-const kindLabel = (t) => (t === 'lac_busta' ? 'LAC' : t === 'eyewear_busta' ? 'Occhiali' : 'Busta');
+const kindLabel = (t) => (t === 'lac_busta' ? 'LAC' : t === 'eyewear_busta' ? 'Occhiali' : t === 'eyewear_repair' ? 'Riparazione' : 'Busta');
 function sendAtText(info) {
   if (info.send_at === 'today_8') return 'Prima delle 8 i messaggi non partono: questo partirà oggi alle 8:00.';
   if (info.send_at === 'tomorrow_8') return 'Dopo le 21 i messaggi non partono: questo partirà domattina alle 8:00.';

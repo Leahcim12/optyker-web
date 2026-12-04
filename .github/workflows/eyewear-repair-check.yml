@@ -1,0 +1,111 @@
+name: Verifica riparazioni occhiale e consegna senza scontrino
+on:
+  push:
+    branches: [riparazioni-costo-zero, main]
+    paths:
+      - 'eyewear-repair.js'
+      - 'cash-free-delivery.js'
+      - 'lab-ready-notice.js'
+      - 'scripts/apply_eyewear_repair_20261203.py'
+      - 'scripts/vercel-build-20261013.sh'
+      - 'supabase/migrations/20261204084729_eyewear_repair_free_delivery.sql'
+      - 'tests/eyewear-repair*'
+      - 'tests/eyewear-repair-db/**'
+      - '.github/workflows/eyewear-repair-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture_only
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: fixture_only
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Riparazioni, numerazione RIP-n/aa e consegna a € 0 su PostgreSQL (dati sintetici)
+        run: |
+          psql -v ON_ERROR_STOP=1 -q -f tests/eyewear-repair-db/schema.sql
+          psql -v ON_ERROR_STOP=1 -q -f supabase/migrations/20261204084729_eyewear_repair_free_delivery.sql
+          psql -v ON_ERROR_STOP=1 -At -f tests/eyewear-repair-db/regression.sql
+          # La migrazione si può riapplicare senza errori.
+          psql -v ON_ERROR_STOP=1 -q -f supabase/migrations/20261204084729_eyewear_repair_free_delivery.sql
+      - name: Funzioni del modulo (prezzi, importi, Laboratorio, stampa, costo LAC)
+        run: node --test tests/eyewear-repair.test.cjs
+      - name: Build the exact Vercel artifact
+        env:
+          VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
+        run: |
+          python3 -m py_compile scripts/apply_eyewear_repair_20261203.py
+          bash scripts/vercel-build-20261013.sh
+          test -s _site/eyewear-repair-version.json
+          for f in _site/index.html _site/gestionale-v2/index.html _site/gestionale-v3/index.html; do
+            test "$(grep -o 'id="optykerEyewearRepairJs"' "$f" | wc -l)" = 1 || { echo "$f: modulo Riparazioni non presente una sola volta"; exit 1; }
+            grep -q 'OCCHIALI · RIPARAZIONE' "$f"
+            grep -q "costReady('OS')" "$f"
+          done
+          test "$(grep -o 'OPTYKER_CASH_FREE_DELIVERY_20261203' _site/cash-register.js | wc -l)" = 1
+          ls _site/eyewear-repair.*.js
+      - name: Install isolated browser
+        run: |
+          npm install --prefix /tmp/browser playwright@1.55.0
+          /tmp/browser/node_modules/.bin/playwright install --with-deps chromium
+      - name: Riparazione, Laboratorio, scheda LAC e Cassa sulla pagina reale (accesso e API simulati)
+        env:
+          NODE_PATH: /tmp/browser/node_modules
+          EYEWEAR_REPAIR_SCREENSHOTS: eyewear-repair-check
+        run: node tests/eyewear-repair-real-page.browser.cjs _site
+      - name: Laboratorio, avviso «busta pronta» invariato (pagina reale, API simulate)
+        env:
+          NODE_PATH: /tmp/browser/node_modules
+        run: node tests/lab-ready-notice-real-page.browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eyewear-repair-check
+          path: eyewear-repair-check/
+          retention-days: 3
+
+  live:
+    # Dopo la pubblicazione su main: optyker.it carica il modulo e le due API rispondono solo agli operatori.
+    if: github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: optyker.it carica le riparazioni e le API rifiutano chi non è operatore
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsSL "https://www.optyker.it/?v=${GITHUB_SHA}" -o page.html && grep -q 'id="optykerEyewearRepairJs"' page.html; then
+              key=$(grep -o 'sb_publishable_[A-Za-z0-9_-]*' page.html | head -1)
+              test -n "$key" || { echo 'Chiave pubblica non trovata nella pagina'; exit 1; }
+              for fn in optyker_eyewear_repair_api optyker_cash_free_delivery_api; do
+                body=$(curl -s -X POST -H "Content-Type: application/json" -H "apikey: $key" -H "Authorization: Bearer $key" \
+                  --data '{"p_username":"VERIFICA CI","p_password":"non-valida","p_action":"get","p_payload":{}}' \
+                  "https://whgziwaegjzqsgcntesr.supabase.co/rest/v1/rpc/$fn")
+                echo "$fn: $body"
+                echo "$body" | grep -q 'Operatore non autorizzato' || { echo "$fn non pubblicata o non protetta"; exit 1; }
+              done
+              echo 'Pagina pubblicata con le riparazioni; API presenti e protette'
+              exit 0
+            fi
+            sleep 20
+          done
+          echo 'Pagina pubblicata senza il modulo Riparazioni' >&2
+          exit 1
