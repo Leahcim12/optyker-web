@@ -1,0 +1,41 @@
+name: Verifica cassa 07/12 (chiusura senza risposta dal PC cassa)
+on:
+  push:
+    branches: [fix/cassa-chiusura-senza-risposta-20261207]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  database:
+    name: Sessioni cassa e blocco stampa su dati sintetici
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture_only
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: fixture_only
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Migrazioni in ordine e regressioni (nessun dato reale, nessuna stampante)
+        run: |
+          psql -v ON_ERROR_STOP=1 -f tests/cash-sessions/schema.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20260922213000_cash_repeat_sessions.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20260922213100_cash_repeat_guards.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20260928165101_fix_rch_historical_uncertain_closure_guard.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261011091406_cash_session_attention_resolution.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261123110000_cash_print_closure_gate.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207084212_cash_session_stale_command.sql
+          psql -v ON_ERROR_STOP=1 -f tests/cash-sessions/regression.sql
+          psql -v ON_ERROR_STOP=1 -f tests/cash-sessions/resolve.sql
+          psql -v ON_ERROR_STOP=1 -f tests/cash-sessions/stale-command.sql
