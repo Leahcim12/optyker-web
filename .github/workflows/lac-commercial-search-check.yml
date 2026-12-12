@@ -1,0 +1,79 @@
+name: Verifica Scheda LAC ricerca lenti commerciali
+on:
+  push:
+    branches: [scheda-lac-ricerca-commerciali, main]
+    paths:
+      - 'lac-commercial-search.js'
+      - 'scripts/apply_lac_commercial_search_20261212.py'
+      - 'scripts/vercel-build-20261013.sh'
+      - 'tests/lac-commercial-search*'
+      - '.github/workflows/lac-commercial-search-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Ricerca (parole in qualsiasi ordine, parole italiane, evidenziazione)
+        run: node --test tests/lac-commercial-search.test.cjs
+      - name: Build the exact Vercel artifact
+        env:
+          VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
+        run: |
+          python3 -m py_compile scripts/apply_lac_commercial_search_20261212.py
+          bash scripts/vercel-build-20261013.sh
+          for f in _site/index.html _site/gestionale-v2/index.html _site/gestionale-v3/index.html; do
+            test "$(grep -o 'id="optykerLacCommercialSearchJs"' "$f" | wc -l)" = 1 || { echo "$f: ricerca lenti commerciali non presente una sola volta"; exit 1; }
+          done
+          ls _site/lac-commercial-search.*.js
+          cat _site/lac-commercial-search-version.json
+      - name: Install isolated browser
+        run: |
+          npm install --prefix /tmp/browser playwright@1.55.0
+          /tmp/browser/node_modules/.bin/playwright install --with-deps chromium
+      - name: Barra «Cerca la lente» sulla pagina reale (accesso, API e catalogo del sito simulati)
+        env:
+          NODE_PATH: /tmp/browser/node_modules
+          LAC_SEARCH_SCREENSHOTS: lac-commercial-search-check
+        run: node tests/lac-commercial-search-real-page.browser.cjs _site
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lac-commercial-search-check
+          path: lac-commercial-search-check/
+          retention-days: 3
+
+  live:
+    # Dopo la pubblicazione su main: i tre accessi desktop di optyker.it caricano il modulo pubblicato.
+    if: github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: optyker.it carica la ricerca delle lenti commerciali
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsSL "https://www.optyker.it/?v=${GITHUB_SHA}" -o page.html && grep -q 'id="optykerLacCommercialSearchJs"' page.html; then
+              src=$(grep -o 'src="/lac-commercial-search\.[0-9a-f]\{12\}\.js"' page.html | head -1 | cut -d'"' -f2)
+              test -n "$src" || { echo 'File del modulo non indicato nella pagina'; exit 1; }
+              curl -fsSL "https://www.optyker.it${src}" -o module.js
+              grep -q 'OPTYKER_LAC_COMMERCIAL_SEARCH_20261212' module.js
+              grep -q "VERSION='20261212-lac-search1'" module.js
+              for alias in gestionale-v2/ gestionale-v3/; do
+                curl -fsSL "https://www.optyker.it/${alias}?v=${GITHUB_SHA}" | grep -q 'id="optykerLacCommercialSearchJs"' || { echo "$alias senza la ricerca"; exit 1; }
+              done
+              echo "optyker.it: ricerca lenti commerciali pubblicata ($src)"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo 'optyker.it non carica ancora la ricerca delle lenti commerciali' >&2
+          exit 1

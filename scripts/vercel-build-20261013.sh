@@ -81,3 +81,11 @@ node --check cash-free-delivery.js
 python scripts/apply_eyewear_repair_20261203.py
 node --check _site/cash-register.js
 python scripts/check_desktop_html.py
+
+# Scheda LAC 20261212: con il marchio «Commerciale» sopra i menu OD e OS c'è la barra «Cerca la lente»: si scrive parte
+# del nome (più parole in qualsiasi ordine, anche «torica» o «mensile») e si tocca la lente, che il menu prende con prezzo
+# e costo di listino come una scelta fatta a mano. Esoform, Wave e TS invariati; il testo cercato non entra nella scheda.
+node --check lac-commercial-search.js
+node --test tests/lac-commercial-search.test.cjs
+python scripts/apply_lac_commercial_search_20261212.py
+python scripts/check_desktop_html.py
