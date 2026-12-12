@@ -1,0 +1,32 @@
+name: Ispezione temporanea scheda LAC (lenti commerciali)
+# Ramo temporaneo: costruisce la pagina esatta di Vercel e la salva sul ramo stesso per studiarla.
+# Il ramo viene cancellato a lavoro finito; main non viene toccato.
+on:
+  push:
+    branches: [ispezione-lac-commerciali-20261212]
+    paths: ['.github/workflows/ispezione-lac-commerciali-20261212.yml']
+permissions:
+  contents: write
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the exact Vercel artifact
+        env:
+          VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
+        run: bash scripts/vercel-build-20261013.sh
+      - name: Save the built page on this temporary branch
+        run: |
+          mkdir -p ispezione
+          tar czf ispezione/site.tgz _site
+          ls -la ispezione
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -f ispezione/site.tgz
+          git commit -m "Ispezione temporanea: pagina costruita"
+          git push
