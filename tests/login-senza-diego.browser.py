@@ -108,7 +108,7 @@ with sync_playwright() as p:
             diego_in_page(page, 'in Agenda (' + rel + ')')
         agenda_menus = page.evaluate("['oaOpFilter','oaOperator'].filter(id=>document.getElementById(id))")
         result = {'pagina': rel, 'login': [o['text'] for o in login], 'agenda_aperta': opened,
-                  'menu_agenda_presenti': agenda_menus, 'errori_pagina': len(errors)}
+                  'menu_agenda_presenti': agenda_menus, 'errori_pagina': [e[:160] for e in errors[:4]]}
         print('::notice title=Login e menu senza Diego (' + rel + ')::' + json.dumps(result, ensure_ascii=False).replace('%', '%25'), flush=True)
         page.close()
     browser.close()
