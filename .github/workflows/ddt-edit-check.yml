@@ -1,0 +1,96 @@
+name: Verifica DDT con intestazione e modificabili
+on:
+  push:
+    branches: [ddt-modifica-intestazione, main]
+    paths:
+      - 'ddt-edit.js'
+      - 'ovc-letterhead-logo.png'
+      - 'scripts/apply_ddt_*'
+      - 'scripts/patch_ddt_create.py'
+      - 'scripts/patch_documents_nav.py'
+      - 'scripts/vercel-build-20261013.sh'
+      - 'tests/ddt-edit*'
+      - '.github/workflows/ddt-edit-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the exact Vercel artifact
+        env:
+          VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
+        run: |
+          python3 -m py_compile scripts/apply_ddt_letterhead_20261215.py scripts/apply_ddt_edit_20261215.py
+          bash scripts/vercel-build-20261013.sh
+          for f in _site/index.html _site/gestionale-v2/index.html _site/gestionale-v3/index.html; do
+            for needle in 'OPTYKER_DDT_LETTERHEAD_20261215' 'OPTYKER_DDT_EDIT_20261215' 'id="optykerDdtEditJs"'; do
+              test "$(grep -o "$needle" "$f" | wc -l)" = 1 || { echo "$f: $needle non presente una sola volta"; exit 1; }
+            done
+          done
+          ls _site/ddt-edit.*.js
+      - name: Install isolated browsers
+        run: |
+          npm install --prefix /tmp/browser playwright@1.55.0
+          /tmp/browser/node_modules/.bin/playwright install --with-deps chromium webkit
+      - name: Stampa con intestazione e Modifica (passi della build, API simulata)
+        env:
+          NODE_PATH: /tmp/browser/node_modules
+        run: node tests/ddt-edit.test.cjs
+      - name: Stampa con intestazione e Modifica (WebKit, motore di Safari)
+        env:
+          NODE_PATH: /tmp/browser/node_modules
+          DDT_ENGINE: webkit
+        run: node tests/ddt-edit.test.cjs
+      - name: Pagina reale, da computer e da iPad (accesso e API simulati)
+        env:
+          NODE_PATH: /tmp/browser/node_modules
+          DDT_SCREENSHOTS: ddt-edit-check
+        run: node tests/ddt-edit-real-page.browser.cjs _site
+      - name: Pagina reale, da computer e da iPad (WebKit, motore di Safari)
+        env:
+          NODE_PATH: /tmp/browser/node_modules
+          DDT_ENGINE: webkit
+          DDT_SCREENSHOTS: ddt-edit-check
+        run: node tests/ddt-edit-real-page.browser.cjs _site
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ddt-edit-check
+          path: ddt-edit-check/
+          retention-days: 3
+
+  live:
+    # Dopo la pubblicazione su main: i tre accessi desktop di optyker.it hanno l'intestazione e la modifica dei DDT.
+    if: github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: optyker.it stampa i DDT con l'intestazione e li fa modificare
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsSL "https://www.optyker.it/?v=${GITHUB_SHA}" -o page.html && grep -q 'id="optykerDdtEditJs"' page.html; then
+              src=$(grep -o 'src="/ddt-edit\.[0-9a-f]\{12\}\.js"' page.html | head -1 | cut -d'"' -f2)
+              test -n "$src" || { echo 'File del modulo non indicato nella pagina'; exit 1; }
+              curl -fsSL "https://www.optyker.it${src}" -o module.js
+              grep -q "VERSION='20261215-ddt-edit2'" module.js
+              for alias in '' gestionale-v2/ gestionale-v3/; do
+                curl -fsSL "https://www.optyker.it/${alias}?v=${GITHUB_SHA}" -o alias.html
+                grep -q 'OPTYKER_DDT_LETTERHEAD_20261215' alias.html && grep -q 'MOLOGNI COMPANY S.R.L.' alias.html && grep -q 'id="optykerDdtEditJs"' alias.html || { echo "${alias:-index}: DDT non aggiornati"; exit 1; }
+              done
+              echo "optyker.it: DDT con intestazione e modificabili ($src)"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo 'optyker.it non ha ancora i DDT aggiornati' >&2
+          exit 1

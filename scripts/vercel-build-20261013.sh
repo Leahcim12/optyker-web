@@ -89,3 +89,11 @@ node --check lac-commercial-search.js
 node --test tests/lac-commercial-search.test.cjs
 python scripts/apply_lac_commercial_search_20261212.py
 python scripts/check_desktop_html.py
+
+# DDT 20261215: la stampa del documento di trasporto ha l'intestazione dell'azienda (logo dell'ottica di Lallio, Ottica
+# Visual Care, Mologni Company S.r.l., indirizzo, partita IVA, telefono e sito) e ogni DDT dell'archivio ha «Modifica»
+# accanto a «Visualizza / Stampa» (optyker-documents-api, azione update_ddt; il numero non cambia).
+node --check ddt-edit.js
+python scripts/apply_ddt_letterhead_20261215.py
+python scripts/apply_ddt_edit_20261215.py
+python scripts/check_desktop_html.py
