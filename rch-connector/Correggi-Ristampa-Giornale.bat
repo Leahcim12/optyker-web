@@ -2,9 +2,262 @@
 setlocal
 title Optyker - Correzione ristampa RCH
 set "OVC_REPRINT_UPDATE_SELF=%~f0"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$s=[IO.File]::ReadAllText($env:OVC_REPRINT_UPDATE_SELF);$m=':: OVC_REPRINT_PATCH_BASE64';$i=$s.LastIndexOf($m);if($i -lt 0){exit 1};$p=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($s.Substring($i+$m.Length).Trim()));& ([scriptblock]::Create($p))"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$s=[IO.File]::ReadAllText($env:OVC_REPRINT_UPDATE_SELF);$m=':: INIZIO'+' SCRIPT';$i=$s.LastIndexOf($m);if($i -lt 0){exit 1};& ([scriptblock]::Create($s.Substring($i+$m.Length)))"
 echo.
 pause
 exit /b
-:: OVC_REPRINT_PATCH_BASE64
-JABFAHIAcgBvAHIAQQBjAHQAaQBvAG4AUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwB0AG8AcAAnAAoAJABSAGUAcAByAGkAbgB0AEoAbwB1AHIAbgBhAGwAUABhAHQAYwBoAD0AQAAnAAoAZgB1AG4AYwB0AGkAbwBuACAAQQBzAHMAZQByAHQALQBSAGUAcAByAGkAbgB0AEoAbwB1AHIAbgBhAGwAKABbAHMAdAByAGkAbgBnAF0AJAByAGEAdwAsACQAagBvAGIAKQAgAHsACgAgACAAIwAgAE8AUABUAFkASwBFAFIAXwBSAEUAUABSAEkATgBUAF8ASgBPAFUAUgBOAEEATABfAFYAMgA6ACAAYQAgAGMAbABvAHMAZQBkAC0AZABhAHkAIABFAEoAIABtAGEAeQAgAGEAcABwAGUAbgBkACAAaQB0AHMAIABtAGEAbgBhAGcAZQBtAGUAbgB0ACAAYwBsAG8AcwB1AHIAZQAuAAoAIAAgACQAcwB0AGEAdAB1AHMAPQBQAGEAcgBzAGUALQBSAGMAaAAgACQAcgBhAHcACgAgACAAaQBmACgALQBuAG8AdAAgACQAcwB0AGEAdAB1AHMALgBvAGsAIAAtAG8AcgAgACQAcwB0AGEAdAB1AHMALgBsAGEAcwB0AEMAbQBkACAALQBuAGUAIAAxACkAewB0AGgAcgBvAHcAIAAnAEwAZQB0AHQAdQByAGEAIABkAG8AYwB1AG0AZQBuAHQAbwAgAFIAQwBIACAAbgBvAG4AIABjAG8AbgBmAGUAcgBtAGEAdABhAC4AJwB9AAoAIAAgACQAeABtAGwAPQBSAGUAYQBkAC0AUwBhAGYAZQBYAG0AbAAgACQAcgBhAHcAOwAkAG4AbwBkAGUAcwA9ACQAeABtAGwALgBTAGUAbABlAGMAdABOAG8AZABlAHMAKAAnAC8AUwBlAHIAdgBpAGMAZQAvAEUASgAnACkACgAgACAAaQBmACgAJABuAG8AZABlAHMALgBDAG8AdQBuAHQAIAAtAG4AZQAgADEAKQB7AHQAaAByAG8AdwAgACcARABvAGMAdQBtAGUAbgB0AG8AIABuAG8AbgAgAHQAcgBvAHYAYQB0AG8AIABuAGUAbAAgAGcAaQBvAHIAbgBhAGwAZQAgAFIAQwBIAC4AJwB9AAoAIAAgACQAdABlAHgAdAA9ACQAbgBvAGQAZQBzAFsAMABdAC4ASQBuAG4AZQByAFQAZQB4AHQALgBSAGUAcABsAGEAYwBlACgAIgBgAHIAIgAsACcAJwApAAoAIAAgACQAbgB1AG0AYgBlAHIAcwA9AFsAcgBlAGcAZQB4AF0AOgA6AE0AYQB0AGMAaABlAHMAKAAkAHQAZQB4AHQALAAnACgAPwBtACkAXgBcAHMAKgBEAE8AQwBVAE0ARQBOAFQATwAoAD8AOgBcAHMAKwBDAE8ATQBNAEUAUgBDAEkAQQBMAEUAKQA/AFwAcwArAE4AWwAuALAAXQA/AFwAcwAqACgAXABkAHsANAB9AC0AXABkAHsANAB9ACkAXABzACoAJAAnACkACgAgACAAaQBmACgAJABuAHUAbQBiAGUAcgBzAC4AQwBvAHUAbgB0ACAALQBuAGUAIAAxACAALQBvAHIAIAAkAG4AdQBtAGIAZQByAHMAWwAwAF0ALgBHAHIAbwB1AHAAcwBbADEAXQAuAFYAYQBsAHUAZQAgAC0AYwBuAGUAIAAkAGoAbwBiAC4AZABvAGMAdQBtAGUAbgB0AF8AbgB1AG0AYgBlAHIAKQB7AHQAaAByAG8AdwAgACcASQBsACAAZABvAGMAdQBtAGUAbgB0AG8AIABuAGUAbAAgAGcAaQBvAHIAbgBhAGwAZQAgAG4AbwBuACAAYwBvAHIAcgBpAHMAcABvAG4AZABlACAAYQBsAGwAbwAgAHMAYwBvAG4AdAByAGkAbgBvACAAcwBlAGwAZQB6AGkAbwBuAGEAdABvAC4AJwB9AAoAIAAgACQAbQBhAG4AYQBnAGUAbQBlAG4AdAA9AFsAcgBlAGcAZQB4AF0AOgA6AE0AYQB0AGMAaABlAHMAKAAkAHQAZQB4AHQALAAnACgAPwBtACkAXgBbACAAXAB0AF0AKgBEAE8AQwBVAE0ARQBOAFQATwAgAEcARQBTAFQASQBPAE4AQQBMAEUAWwAgAFwAdABdACoAJAAnACkACgAgACAAaQBmACgAJABtAGEAbgBhAGcAZQBtAGUAbgB0AC4AQwBvAHUAbgB0ACkAewAKACAAIAAgACAAaQBmACgAJABtAGEAbgBhAGcAZQBtAGUAbgB0AC4AQwBvAHUAbgB0ACAALQBuAGUAIAAxACAALQBvAHIAIAAkAG0AYQBuAGEAZwBlAG0AZQBuAHQAWwAwAF0ALgBJAG4AZABlAHgAIAAtAGwAZQAgACQAbgB1AG0AYgBlAHIAcwBbADAAXQAuAEkAbgBkAGUAeAApAHsAdABoAHIAbwB3ACAAJwBJAGwAIABnAGkAbwByAG4AYQBsAGUAIABjAG8AbgB0AGkAZQBuAGUAIABhAGwAdAByAGkAIABkAG8AYwB1AG0AZQBuAHQAaQAgAG4AbwBuACAAdgBlAHIAaQBmAGkAYwBhAHQAaQAuACcAfQAKACAAIAAgACAAJAB0AGEAaQBsAD0AJAB0AGUAeAB0AC4AUwB1AGIAcwB0AHIAaQBuAGcAKAAkAG0AYQBuAGEAZwBlAG0AZQBuAHQAWwAwAF0ALgBJAG4AZABlAHgAKQAKACAAIAAgACAAJABjAGwAbwBzAHUAcgBlAD0AWwByAGUAZwBlAHgAXQA6ADoATQBhAHQAYwBoAGUAcwAoACQAdABhAGkAbAAsACcAKAA/AG0AKQBeAFsAIABcAHQAXQAqAEMASABJAFUAUwBVAFIAQQAgAEcASQBPAFIATgBBAEwASQBFAFIAQQAgAE4AXAAuAFsAIABcAHQAXQArACgAXABkAHsAMQAsADQAfQApAFsAIABcAHQAXQAqACQAJwApAAoAIAAgACAAIABpAGYAKAAkAHQAYQBpAGwAIAAtAGMAbgBvAHQAbQBhAHQAYwBoACAAJwBcAEEAWwAgAFwAdABdACoARABPAEMAVQBNAEUATgBUAE8AIABHAEUAUwBUAEkATwBOAEEATABFAFsAIABcAHQAXQAqAFwAbgBbACAAXAB0AF0AKgBkAGkAIABjAGgAaQB1AHMAdQByAGEAIABnAGkAbwByAG4AYQBsAGkAZQByAGEAWwAgAFwAdABdACoAXABuACcAIAAtAG8AcgAgACQAYwBsAG8AcwB1AHIAZQAuAEMAbwB1AG4AdAAgAC0AbgBlACAAMQAgAC0AbwByACAAWwBpAG4AdABdACQAYwBsAG8AcwB1AHIAZQBbADAAXQAuAEcAcgBvAHUAcABzAFsAMQBdAC4AVgBhAGwAdQBlACAALQBuAGUAIABbAGkAbgB0AF0AKABbAHMAdAByAGkAbgBnAF0AJABqAG8AYgAuAGQAbwBjAHUAbQBlAG4AdABfAG4AdQBtAGIAZQByACkALgBTAHAAbABpAHQAKAAnAC0AJwApAFsAMABdACkAewB0AGgAcgBvAHcAIAAnAEkAbAAgAHIAaQBlAHAAaQBsAG8AZwBvACAAYQBsAGwAZQBnAGEAdABvACAAbgBvAG4AIABjAG8AcgByAGkAcwBwAG8AbgBkAGUAIABhAGwAbABhACAAYwBoAGkAdQBzAHUAcgBhACAAZABlAGwAbABvACAAcwBjAG8AbgB0AHIAaQBuAG8ALgAnAH0ACgAgACAAIAAgACMAIABDAGgAZQBjAGsAIABkAGEAdABlACAAYQBuAGQAIABzAGUAcgBpAGEAbAAgAG8AbgAgAHQAaABlACAAcgBlAGMAZQBpAHAAdAAgAGkAdABzAGUAbABmADsAIABuAGUAdgBlAHIAIABiAG8AcgByAG8AdwAgAGUAdgBpAGQAZQBuAGMAZQAgAGYAcgBvAG0AIAB0AGgAZQAgAHQAYQBpAGwALgAKACAAIAAgACAAJAB0AGUAeAB0AD0AJAB0AGUAeAB0AC4AUwB1AGIAcwB0AHIAaQBuAGcAKAAwACwAJABtAGEAbgBhAGcAZQBtAGUAbgB0AFsAMABdAC4ASQBuAGQAZQB4ACkACgAgACAAfQAKACAAIAAkAGQAYQB0AGUAcwA9AFsAcgBlAGcAZQB4AF0AOgA6AE0AYQB0AGMAaABlAHMAKAAkAHQAZQB4AHQALAAnACgAPwBtACkAXgBcAHMAKgAoAFwAZAB7ADIAfQBbAC0ALwBdAFwAZAB7ADIAfQBbAC0ALwBdAFwAZAB7ADQAfQApAFwAcwArAFwAZAB7ADIAfQA6AFwAZAB7ADIAfQAoAD8AOgA6AFwAZAB7ADIAfQApAD8AXABzACoAJAAnACkACgAgACAAaQBmACgAJABuAHUAbQBiAGUAcgBzAC4AQwBvAHUAbgB0ACAALQBuAGUAIAAxACAALQBvAHIAIAAkAG4AdQBtAGIAZQByAHMAWwAwAF0ALgBHAHIAbwB1AHAAcwBbADEAXQAuAFYAYQBsAHUAZQAgAC0AYwBuAGUAIAAkAGoAbwBiAC4AZABvAGMAdQBtAGUAbgB0AF8AbgB1AG0AYgBlAHIAIAAtAG8AcgAgACQAZABhAHQAZQBzAC4AQwBvAHUAbgB0ACAALQBuAGUAIAAxACkAewB0AGgAcgBvAHcAIAAnAEkAbAAgAGQAbwBjAHUAbQBlAG4AdABvACAAbgBlAGwAIABnAGkAbwByAG4AYQBsAGUAIABuAG8AbgAgAGMAbwByAHIAaQBzAHAAbwBuAGQAZQAgAGEAbABsAG8AIABzAGMAbwBuAHQAcgBpAG4AbwAgAHMAZQBsAGUAegBpAG8AbgBhAHQAbwAuACcAfQAKACAAIAAkAGQAYQB0AGUAPQBbAGQAYQB0AGUAdABpAG0AZQBdADoAOgBQAGEAcgBzAGUARQB4AGEAYwB0ACgAJABkAGEAdABlAHMAWwAwAF0ALgBHAHIAbwB1AHAAcwBbADEAXQAuAFYAYQBsAHUAZQAuAFIAZQBwAGwAYQBjAGUAKAAnAC8AJwAsACcALQAnACkALAAnAGQAZAAtAE0ATQAtAHkAeQB5AHkAJwAsAFsARwBsAG8AYgBhAGwAaQB6AGEAdABpAG8AbgAuAEMAdQBsAHQAdQByAGUASQBuAGYAbwBdADoAOgBJAG4AdgBhAHIAaQBhAG4AdABDAHUAbAB0AHUAcgBlACkACgAgACAAaQBmACgAJABkAGEAdABlAC4AVABvAFMAdAByAGkAbgBnACgAJwB5AHkAeQB5AC0ATQBNAC0AZABkACcAKQAgAC0AYwBuAGUAIAAkAGoAbwBiAC4AZABvAGMAdQBtAGUAbgB0AF8AZABhAHQAZQAgAC0AbwByACAALQBuAG8AdAAgAFsAcgBlAGcAZQB4AF0AOgA6AEkAcwBNAGEAdABjAGgAKAAkAHQAZQB4AHQALAAnACgAPwA8ACEAWwBBAC0AWgAwAC0AOQBdACkAJwArAFsAcgBlAGcAZQB4AF0AOgA6AEUAcwBjAGEAcABlACgAWwBzAHQAcgBpAG4AZwBdACQAagBvAGIALgBzAGUAcgBpAGEAbAApACsAJwAoAD8AIQBbAEEALQBaADAALQA5AF0AKQAnACkAKQB7AHQAaAByAG8AdwAgACcARABhAHQAYQAgAG8AIABtAGEAdAByAGkAYwBvAGwAYQAgAGQAZQBsACAAZABvAGMAdQBtAGUAbgB0AG8AIABuAG8AbgAgAGMAbwByAHIAaQBzAHAAbwBuAGQAZQBuAHQAZQAuACcAfQAKACAAIABpAGYAKAAkAG4AdQBsAGwAIAAtAG4AZQAgACQAagBvAGIALgB0AG8AdABhAGwAKQB7AAoAIAAgACAAIAAkAHQAbwB0AGEAbABzAD0AWwByAGUAZwBlAHgAXQA6ADoATQBhAHQAYwBoAGUAcwAoACQAdABlAHgAdAAsACcAKAA/AG0AKQBeAFsAIABcAHQAXQAqAFQATwBUAEEATABFACAAQwBPAE0AUABMAEUAUwBTAEkAVgBPAFsAIABcAHQAXQArACgAXABkAHsAMQAsADMAfQAoAD8AOgBcAC4AXABkAHsAMwB9ACkAKgAsAFwAZAB7ADIAfQB8AFwAZAArACwAXABkAHsAMgB9ACkAWwAgAFwAdABdACoAKAA/ADoARQBVAFIAfABcAHUAMgAwAGEAYwApAD8AWwAgAFwAdABdACoAJAAnACkACgAgACAAIAAgAGkAZgAoACQAdABvAHQAYQBsAHMALgBDAG8AdQBuAHQAIAAtAG4AZQAgADEAKQB7AHQAaAByAG8AdwAgACcASQBtAHAAbwByAHQAbwAgAGQAZQBsAGwAbwAgAHMAYwBvAG4AdAByAGkAbgBvACAAbgBvAG4AIAB1AG4AaQB2AG8AYwBvAC4AJwB9AAoAIAAgACAAIAAkAGEAbQBvAHUAbgB0AD0AWwBkAGUAYwBpAG0AYQBsAF0AOgA6AFAAYQByAHMAZQAoACQAdABvAHQAYQBsAHMAWwAwAF0ALgBHAHIAbwB1AHAAcwBbADEAXQAuAFYAYQBsAHUAZQAuAFIAZQBwAGwAYQBjAGUAKAAnAC4AJwAsACcAJwApAC4AUgBlAHAAbABhAGMAZQAoACcALAAnACwAJwAuACcAKQAsAFsARwBsAG8AYgBhAGwAaQB6AGEAdABpAG8AbgAuAEMAdQBsAHQAdQByAGUASQBuAGYAbwBdADoAOgBJAG4AdgBhAHIAaQBhAG4AdABDAHUAbAB0AHUAcgBlACkACgAgACAAIAAgAGkAZgAoACQAYQBtAG8AdQBuAHQAIAAtAG4AZQAgAFsAZABlAGMAaQBtAGEAbABdACQAagBvAGIALgB0AG8AdABhAGwAKQB7AHQAaAByAG8AdwAgACcASQBtAHAAbwByAHQAbwAgAGQAZQBsAGwAbwAgAHMAYwBvAG4AdAByAGkAbgBvACAAbgBvAG4AIABjAG8AcgByAGkAcwBwAG8AbgBkAGUAbgB0AGUALgAnAH0ACgAgACAAfQAKAH0ACgAnAEAACgBmAHUAbgBjAHQAaQBvAG4AIABHAGUAdAAtAFAAYQB0AGMAaABlAGQAUgBlAHAAcgBpAG4AdABTAG8AdQByAGMAZQAoAFsAcwB0AHIAaQBuAGcAXQAkAHMAbwB1AHIAYwBlACkAIAB7AAoAIAAgACQAdABvAGsAZQBuAHMAPQAkAG4AdQBsAGwAOwAkAGUAcgByAG8AcgBzAD0AJABuAHUAbABsAAoAIAAgACQAYQBzAHQAPQBbAE0AYQBuAGEAZwBlAG0AZQBuAHQALgBBAHUAdABvAG0AYQB0AGkAbwBuAC4ATABhAG4AZwB1AGEAZwBlAC4AUABhAHIAcwBlAHIAXQA6ADoAUABhAHIAcwBlAEkAbgBwAHUAdAAoACQAcwBvAHUAcgBjAGUALABbAHIAZQBmAF0AJAB0AG8AawBlAG4AcwAsAFsAcgBlAGYAXQAkAGUAcgByAG8AcgBzACkACgAgACAAaQBmACgAJABlAHIAcgBvAHIAcwAuAEMAbwB1AG4AdAApAHsAdABoAHIAbwB3ACAAJwBJAGwAIABjAG8AbgBuAGUAdAB0AG8AcgBlACAAaQBuAHMAdABhAGwAbABhAHQAbwAgAGMAbwBuAHQAaQBlAG4AZQAgAGUAcgByAG8AcgBpACAAZABpACAAcwBpAG4AdABhAHMAcwBpAC4AJwB9AAoAIAAgACQAZgB1AG4AYwB0AGkAbwBuAHMAPQBAACgAJABhAHMAdAAuAEYAaQBuAGQAQQBsAGwAKAB7AHAAYQByAGEAbQAoACQAbgBvAGQAZQApACAAJABuAG8AZABlACAALQBpAHMAIABbAE0AYQBuAGEAZwBlAG0AZQBuAHQALgBBAHUAdABvAG0AYQB0AGkAbwBuAC4ATABhAG4AZwB1AGEAZwBlAC4ARgB1AG4AYwB0AGkAbwBuAEQAZQBmAGkAbgBpAHQAaQBvAG4AQQBzAHQAXQAgAC0AYQBuAGQAIAAkAG4AbwBkAGUALgBOAGEAbQBlACAALQBjAGUAcQAgACcAQQBzAHMAZQByAHQALQBSAGUAcAByAGkAbgB0AEoAbwB1AHIAbgBhAGwAJwB9ACwAJAB0AHIAdQBlACkAKQAKACAAIABpAGYAKAAkAGYAdQBuAGMAdABpAG8AbgBzAC4AQwBvAHUAbgB0ACAALQBuAGUAIAAxACkAewB0AGgAcgBvAHcAIAAnAEYAdQBuAHoAaQBvAG4AZQAgAHIAaQBzAHQAYQBtAHAAYQAgAG4AbwBuACAAcgBpAGMAbwBuAG8AcwBjAGkAdQB0AGEAOgAgAG4AZQBzAHMAdQBuACAAYQBnAGcAaQBvAHIAbgBhAG0AZQBuAHQAbwAgAGEAcABwAGwAaQBjAGEAdABvAC4AJwB9AAoAIAAgACQAZgA9ACQAZgB1AG4AYwB0AGkAbwBuAHMAWwAwAF0ALgBFAHgAdABlAG4AdAAKACAAIAAkAHAAYQB0AGMAaABlAGQAPQAkAHMAbwB1AHIAYwBlAC4AUwB1AGIAcwB0AHIAaQBuAGcAKAAwACwAJABmAC4AUwB0AGEAcgB0AE8AZgBmAHMAZQB0ACkAKwAkAFIAZQBwAHIAaQBuAHQASgBvAHUAcgBuAGEAbABQAGEAdABjAGgAKwAkAHMAbwB1AHIAYwBlAC4AUwB1AGIAcwB0AHIAaQBuAGcAKAAkAGYALgBFAG4AZABPAGYAZgBzAGUAdAApAAoAIAAgAGkAZgAoAC0AbgBvAHQAIAAkAHAAYQB0AGMAaABlAGQALgBDAG8AbgB0AGEAaQBuAHMAKAAnAHIAZQBwAHIAaQBuAHQASgBvAHUAcgBuAGEAbABWADIAPQAkAHQAcgB1AGUAOwAnACkAKQB7AAoAIAAgACAAIABpAGYAKAAoAFsAcgBlAGcAZQB4AF0AOgA6AE0AYQB0AGMAaABlAHMAKAAkAHAAYQB0AGMAaABlAGQALABbAHIAZQBnAGUAeABdADoAOgBFAHMAYwBhAHAAZQAoACcAcgBlAHAAcgBpAG4AdABSAGUAYwBlAGkAcAB0AD0AJAB0AHIAdQBlADsAJwApACkAKQAuAEMAbwB1AG4AdAAgAC0AbgBlACAAMQApAHsAdABoAHIAbwB3ACAAJwBDAG8AbgBmAGkAZwB1AHIAYQB6AGkAbwBuAGUAIAByAGkAcwB0AGEAbQBwAGEAIABuAG8AbgAgAHIAaQBjAG8AbgBvAHMAYwBpAHUAdABhAC4AJwB9AAoAIAAgACAAIAAkAHAAYQB0AGMAaABlAGQAPQAkAHAAYQB0AGMAaABlAGQALgBSAGUAcABsAGEAYwBlACgAJwByAGUAcAByAGkAbgB0AFIAZQBjAGUAaQBwAHQAPQAkAHQAcgB1AGUAOwAnACwAJwByAGUAcAByAGkAbgB0AEoAbwB1AHIAbgBhAGwAVgAyAD0AJAB0AHIAdQBlADsAcgBlAHAAcgBpAG4AdABSAGUAYwBlAGkAcAB0AD0AJAB0AHIAdQBlADsAJwApAAoAIAAgAH0ACgAgACAAJABlAHIAcgBvAHIAcwA9ACQAbgB1AGwAbAAKACAAIAAkAG4AdQBsAGwAPQBbAE0AYQBuAGEAZwBlAG0AZQBuAHQALgBBAHUAdABvAG0AYQB0AGkAbwBuAC4ATABhAG4AZwB1AGEAZwBlAC4AUABhAHIAcwBlAHIAXQA6ADoAUABhAHIAcwBlAEkAbgBwAHUAdAAoACQAcABhAHQAYwBoAGUAZAAsAFsAcgBlAGYAXQAkAHQAbwBrAGUAbgBzACwAWwByAGUAZgBdACQAZQByAHIAbwByAHMAKQAKACAAIABpAGYAKAAkAGUAcgByAG8AcgBzAC4AQwBvAHUAbgB0ACkAewB0AGgAcgBvAHcAIAAnAFYAZQByAGkAZgBpAGMAYQAgAGEAZwBnAGkAbwByAG4AYQBtAGUAbgB0AG8AIABmAGEAbABsAGkAdABhADoAIABuAGUAcwBzAHUAbgBhACAAbQBvAGQAaQBmAGkAYwBhACAAYQBwAHAAbABpAGMAYQB0AGEALgAnAH0ACgAgACAAcgBlAHQAdQByAG4AIAAkAHAAYQB0AGMAaABlAGQACgB9AAoAZgB1AG4AYwB0AGkAbwBuACAASQBuAHMAdABhAGwAbAAtAFIAZQBwAHIAaQBuAHQASgBvAHUAcgBuAGEAbABQAGEAdABjAGgAIAB7AAoAIAAgACQAYgBhAHMAZQA9AEoAbwBpAG4ALQBQAGEAdABoACAAJABlAG4AdgA6AEwATwBDAEEATABBAFAAUABEAEEAVABBACAAJwBPAHAAdAB5AGsAZQByAFIAQwBIACcACgAgACAAJAB0AGEAcgBnAGUAdAA9AEoAbwBpAG4ALQBQAGEAdABoACAAJABiAGEAcwBlACAAJwByAGMAaAAtAG8AcAB0AHkAawBlAHIALQBjAG8AbgBuAGUAYwB0AG8AcgAuAHAAcwAxACcACgAgACAAJAB0AGUAbQBwAD0ASgBvAGkAbgAtAFAAYQB0AGgAIAAkAGIAYQBzAGUAIAAoACcAcgBlAHAAcgBpAG4AdAAtAGoAbwB1AHIAbgBhAGwALQAnACsAWwBnAHUAaQBkAF0AOgA6AE4AZQB3AEcAdQBpAGQAKAApACsAJwAuAHQAbQBwACcAKQAKACAAIAAkAGwAbwBjAGsAPQAkAG4AdQBsAGwACgAgACAAdAByAHkAIAB7AAoAIAAgACAAIABXAHIAaQB0AGUALQBIAG8AcwB0ACAAJwBDAG8AcgByAGUAegBpAG8AbgBlACAAcgBpAHMAdABhAG0AcABhACAAZABlAGcAbABpACAAcwBjAG8AbgB0AHIAaQBuAGkAIABkAGUAbABsAGUAIABnAGkAbwByAG4AYQB0AGUAIABjAGgAaQB1AHMAZQAuACcACgAgACAAIAAgAFcAcgBpAHQAZQAtAEgAbwBzAHQAIAAnAE0AYQBuAHQAaQBlAG4AaQAgAGwAaQBiAGUAcgBhACAAbABhACAAYwBhAHMAcwBhACAAZAB1AHIAYQBuAHQAZQAgAGwAIABhAGcAZwBpAG8AcgBuAGEAbQBlAG4AdABvAC4AJwAKACAAIAAgACAAaQBmACgALQBuAG8AdAAgACgAVABlAHMAdAAtAFAAYQB0AGgAIAAtAEwAaQB0AGUAcgBhAGwAUABhAHQAaAAgACQAdABhAHIAZwBlAHQAIAAtAFAAYQB0AGgAVAB5AHAAZQAgAEwAZQBhAGYAKQApAHsAdABoAHIAbwB3ACAAJwBFAHMAZQBnAHUAaQAgAGkAbAAgAGYAaQBsAGUAIABzAHUAbAAgAFAAQwAgAFcAaQBuAGQAbwB3AHMAIABjAG8AbABsAGUAZwBhAHQAbwAgAGEAbABsAGEAIABSAEMASAAuACcAfQAKACAAIAAgACAAJABoAD0ASQBuAHYAbwBrAGUALQBSAGUAcwB0AE0AZQB0AGgAbwBkACAALQBVAHIAaQAgACcAaAB0AHQAcAA6AC8ALwAxADIANwAuADAALgAwAC4AMQA6ADgANwA2ADUALwBoAGUAYQBsAHQAaAAnACAALQBUAGkAbQBlAG8AdQB0AFMAZQBjACAANQAKACAAIAAgACAAaQBmACgAJABoAC4AbwBrACAALQBuAGUAIAAkAHQAcgB1AGUAIAAtAG8AcgAgACQAaAAuAGMAYQBwAGEAYgBpAGwAaQB0AGkAZQBzAC4AcgBlAHAAcgBpAG4AdABSAGUAYwBlAGkAcAB0ACAALQBuAGUAIAAkAHQAcgB1AGUAKQB7AHQAaAByAG8AdwAgACcAQQB2AHYAaQBhACAAaQBsACAAYwBvAG4AbgBlAHQAdABvAHIAZQAgAE8AcAB0AHkAawBlAHIAIABSAEMASAAgAHAAcgBpAG0AYQAgAGQAaQAgAGEAZwBnAGkAbwByAG4AYQByAGUALgAnAH0ACgAgACAAIAAgACQAcAByAGkAbgB0AGUAcgBBAGQAZAByAGUAcwBzAD0AJABuAHUAbABsAAoAIAAgACAAIABpAGYAKAAtAG4AbwB0ACAAWwBOAGUAdAAuAEkAUABBAGQAZAByAGUAcwBzAF0AOgA6AFQAcgB5AFAAYQByAHMAZQAoAFsAcwB0AHIAaQBuAGcAXQAkAGgALgBwAHIAaQBuAHQAZQByACwAWwByAGUAZgBdACQAcAByAGkAbgB0AGUAcgBBAGQAZAByAGUAcwBzACkAIAAtAG8AcgAgACQAcAByAGkAbgB0AGUAcgBBAGQAZAByAGUAcwBzAC4AQQBkAGQAcgBlAHMAcwBGAGEAbQBpAGwAeQAgAC0AbgBlACAAWwBOAGUAdAAuAFMAbwBjAGsAZQB0AHMALgBBAGQAZAByAGUAcwBzAEYAYQBtAGkAbAB5AF0AOgA6AEkAbgB0AGUAcgBOAGUAdAB3AG8AcgBrACkAewB0AGgAcgBvAHcAIAAnAEkAbgBkAGkAcgBpAHoAegBvACAAZABlAGwAbABhACAAUgBDAEgAIABuAG8AbgAgAHYAYQBsAGkAZABvAC4AJwB9AAoAIAAgACAAIAAkAGoAbwB1AHIAbgBhAGwAPQBKAG8AaQBuAC0AUABhAHQAaAAgACQAYgBhAHMAZQAgACcAcgBlAGMAZQBpAHAAdABzACcACgAgACAAIAAgAGkAZgAoAC0AbgBvAHQAIAAoAFQAZQBzAHQALQBQAGEAdABoACAALQBMAGkAdABlAHIAYQBsAFAAYQB0AGgAIAAkAGoAbwB1AHIAbgBhAGwAIAAtAFAAYQB0AGgAVAB5AHAAZQAgAEMAbwBuAHQAYQBpAG4AZQByACkAKQB7AHQAaAByAG8AdwAgACcAQQByAGMAaABpAHYAaQBvACAAbABvAGMAYQBsAGUAIABSAEMASAAgAG4AbwBuACAAdAByAG8AdgBhAHQAbwAuACcAfQAKACAAIAAgACAAJABsAG8AYwBrAD0AWwBJAE8ALgBGAGkAbABlAF0AOgA6AE8AcABlAG4AKAAoAEoAbwBpAG4ALQBQAGEAdABoACAAJABqAG8AdQByAG4AYQBsACAAJwBwAHIAaQBuAHQAZQByAC4AbABvAGMAawAnACkALABbAEkATwAuAEYAaQBsAGUATQBvAGQAZQBdADoAOgBPAHAAZQBuAE8AcgBDAHIAZQBhAHQAZQAsAFsASQBPAC4ARgBpAGwAZQBBAGMAYwBlAHMAcwBdADoAOgBSAGUAYQBkAFcAcgBpAHQAZQAsAFsASQBPAC4ARgBpAGwAZQBTAGgAYQByAGUAXQA6ADoATgBvAG4AZQApAAoAIAAgACAAIAAkAHMAdABhAHQAdQBzAD0ASQBuAHYAbwBrAGUALQBSAGUAcwB0AE0AZQB0AGgAbwBkACAALQBVAHIAaQAgACcAaAB0AHQAcAA6AC8ALwAxADIANwAuADAALgAwAC4AMQA6ADgANwA2ADUALwBzAHQAYQB0AHUAcwAnACAALQBUAGkAbQBlAG8AdQB0AFMAZQBjACAAOAAKACAAIAAgACAAaQBmACgAJABzAHQAYQB0AHUAcwAuAG8AawAgAC0AbgBlACAAJAB0AHIAdQBlACAALQBvAHIAIABbAHMAdAByAGkAbgBnAF0AJABzAHQAYQB0AHUAcwAuAG0AbwBkAGUAIAAtAG4AbwB0AG0AYQB0AGMAaAAgACcAXgBSAEUARwAoAD8AOgBcAHMAKgBcACgATwBQAFwAcwAqAFwAZAArAFwAKQApAD8AJAAnACAALQBvAHIAIABbAHMAdAByAGkAbgBnAF0AJABzAHQAYQB0AHUAcwAuAGkAZABsAGUAUwB0AGEAdABlACAALQBjAG4AZQAgACcAMAAnACkAewB0AGgAcgBvAHcAIAAnAEwAYQAgAFIAQwBIACAAZABlAHYAZQAgAGUAcwBzAGUAcgBlACAAcAByAG8AbgB0AGEAIABpAG4AIABSAEUARwAsACAAYwBvAG4AIAB0AHUAdAB0AGkAIABpACAAZABvAGMAdQBtAGUAbgB0AGkAIABjAGgAaQB1AHMAaQAuACcAfQAKACAAIAAgACAAZgBvAHIAZQBhAGMAaAAoACQAZgBpAGUAbABkACAAaQBuACAAQAAoACcAYgB1AHMAeQAnACwAJwBlAHIAcgBvAHIAQwBvAGQAZQAnACwAJwBwAHIAaQBuAHQAZQByAEUAcgByAG8AcgAnACwAJwBwAGEAcABlAHIARQBuAGQAJwAsACcAYwBvAHYAZQByAE8AcABlAG4AJwApACkAewAKACAAIAAgACAAIAAgAGkAZgAoACQAbgB1AGwAbAAgAC0AZQBxACAAJABzAHQAYQB0AHUAcwAuACQAZgBpAGUAbABkACAALQBvAHIAIABbAGkAbgB0AF0AJABzAHQAYQB0AHUAcwAuACQAZgBpAGUAbABkACAALQBuAGUAIAAwACkAewB0AGgAcgBvAHcAIAAnAEwAYQAgAFIAQwBIACAAcwBlAGcAbgBhAGwAYQAgAHUAbgAgAGUAcgByAG8AcgBlADoAIABjAG8AbQBwAGwAZQB0AGEAIABsAGEAIAB2AGUAcgBpAGYAaQBjAGEAIABwAHIAaQBtAGEAIABkAGkAIABhAGcAZwBpAG8AcgBuAGEAcgBlAC4AJwB9AAoAIAAgACAAIAB9AAoAIAAgACAAIAAkAHMAbwB1AHIAYwBlAD0ARwBlAHQALQBDAG8AbgB0AGUAbgB0ACAALQBMAGkAdABlAHIAYQBsAFAAYQB0AGgAIAAkAHQAYQByAGcAZQB0ACAALQBSAGEAdwAKACAAIAAgACAAJABwAGEAdABjAGgAZQBkAD0ARwBlAHQALQBQAGEAdABjAGgAZQBkAFIAZQBwAHIAaQBuAHQAUwBvAHUAcgBjAGUAIAAkAHMAbwB1AHIAYwBlAAoAIAAgACAAIABpAGYAKAAkAHAAYQB0AGMAaABlAGQAIAAtAGMAZQBxACAAJABzAG8AdQByAGMAZQAgAC0AYQBuAGQAIAAkAGgALgBjAGEAcABhAGIAaQBsAGkAdABpAGUAcwAuAHIAZQBwAHIAaQBuAHQASgBvAHUAcgBuAGEAbABWADIAIAAtAGUAcQAgACQAdAByAHUAZQApAHsAVwByAGkAdABlAC0ASABvAHMAdAAgACcAQwBvAHIAcgBlAHoAaQBvAG4AZQAgAGcAaQBhACAAaQBuAHMAdABhAGwAbABhAHQAYQAuACAAUAByAGUAbQBpACAAUgBpAHMAdABhAG0AcABhACAAcwB1ACAAUgBDAEgAIABSAFQAIABpAG4AIABPAHAAdAB5AGsAZQByAC4AJwAgAC0ARgBvAHIAZQBnAHIAbwB1AG4AZABDAG8AbABvAHIAIABHAHIAZQBlAG4AOwByAGUAdAB1AHIAbgB9AAoAIAAgACAAIABbAEkATwAuAEYAaQBsAGUAXQA6ADoAVwByAGkAdABlAEEAbABsAFQAZQB4AHQAKAAkAHQAZQBtAHAALAAkAHAAYQB0AGMAaABlAGQALAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABUAGUAeAB0AC4AVQBUAEYAOABFAG4AYwBvAGQAaQBuAGcAKAAkAHQAcgB1AGUAKQApACkACgAgACAAIAAgACQAYgBhAGMAawB1AHAAPQAkAHQAYQByAGcAZQB0ACsAJwAuAHAAcgBpAG0AYQAtAHIAaQBzAHQAYQBtAHAAYQAtAGcAaQBvAHIAbgBhAGwAZQAtACcAKwAoAEcAZQB0AC0ARABhAHQAZQAgAC0ARgBvAHIAbQBhAHQAIAAnAHkAeQB5AHkATQBNAGQAZABIAEgAbQBtAHMAcwAnACkAKwAnAC0AJwArAFsAZwB1AGkAZABdADoAOgBOAGUAdwBHAHUAaQBkACgAKQAuAFQAbwBTAHQAcgBpAG4AZwAoACcATgAnACkACgAgACAAIAAgAFsASQBPAC4ARgBpAGwAZQBdADoAOgBSAGUAcABsAGEAYwBlACgAJAB0AGUAbQBwACwAJAB0AGEAcgBnAGUAdAAsACQAYgBhAGMAawB1AHAAKQAKACAAIAAgACAARwBlAHQALQBDAGkAbQBJAG4AcwB0AGEAbgBjAGUAIABXAGkAbgAzADIAXwBQAHIAbwBjAGUAcwBzACAAfAAgAFcAaABlAHIAZQAtAE8AYgBqAGUAYwB0ACAAewAKACAAIAAgACAAIAAgACQAXwAuAFAAcgBvAGMAZQBzAHMASQBkACAALQBuAGUAIAAkAFAASQBEACAALQBhAG4AZAAgACQAXwAuAE4AYQBtAGUAIAAtAG0AYQB0AGMAaAAgACcAXgAoAHAAbwB3AGUAcgBzAGgAZQBsAGwAfABwAHcAcwBoACkAXAAuAGUAeABlACQAJwAgAC0AYQBuAGQAIAAkAF8ALgBDAG8AbQBtAGEAbgBkAEwAaQBuAGUAIAAtAGEAbgBkACAAJABfAC4AQwBvAG0AbQBhAG4AZABMAGkAbgBlAC4AQwBvAG4AdABhAGkAbgBzACgAJAB0AGEAcgBnAGUAdAApAAoAIAAgACAAIAB9ACAAfAAgAEYAbwByAEUAYQBjAGgALQBPAGIAagBlAGMAdAAgAHsAUwB0AG8AcAAtAFAAcgBvAGMAZQBzAHMAIAAtAEkAZAAgACQAXwAuAFAAcgBvAGMAZQBzAHMASQBkACAALQBGAG8AcgBjAGUAfQAKACAAIAAgACAAUwB0AGEAcgB0AC0AUwBsAGUAZQBwACAALQBNAGkAbABsAGkAcwBlAGMAbwBuAGQAcwAgADUAMAAwAAoAIAAgACAAIABTAHQAYQByAHQALQBQAHIAbwBjAGUAcwBzACAALQBGAGkAbABlAFAAYQB0AGgAIAAnAHAAbwB3AGUAcgBzAGgAZQBsAGwALgBlAHgAZQAnACAALQBBAHIAZwB1AG0AZQBuAHQATABpAHMAdAAgACgAJwAtAE4AbwBQAHIAbwBmAGkAbABlACAALQBFAHgAZQBjAHUAdABpAG8AbgBQAG8AbABpAGMAeQAgAEIAeQBwAGEAcwBzACAALQBXAGkAbgBkAG8AdwBTAHQAeQBsAGUAIABIAGkAZABkAGUAbgAgAC0ARgBpAGwAZQAgACIAJwArACQAdABhAHIAZwBlAHQAKwAnACIAIAAtAFAAcgBpAG4AdABlAHIASQBwACAAJwArACQAcAByAGkAbgB0AGUAcgBBAGQAZAByAGUAcwBzAC4AVABvAFMAdAByAGkAbgBnACgAKQArACcAIAAtAFAAbwByAHQAIAA4ADcANgA1ACcAKQAgAC0AVwBpAG4AZABvAHcAUwB0AHkAbABlACAASABpAGQAZABlAG4ACgAgACAAIAAgACQAbABvAGMAawAuAEQAaQBzAHAAbwBzAGUAKAApADsAJABsAG8AYwBrAD0AJABuAHUAbABsAAoAIAAgACAAIAAkAG8AawA9ACQAZgBhAGwAcwBlAAoAIAAgACAAIABmAG8AcgAoACQAaQA9ADAAOwAkAGkAIAAtAGwAdAAgADIAMAA7ACQAaQArACsAKQB7AAoAIAAgACAAIAAgACAAUwB0AGEAcgB0AC0AUwBsAGUAZQBwACAALQBNAGkAbABsAGkAcwBlAGMAbwBuAGQAcwAgADQAMAAwAAoAIAAgACAAIAAgACAAdAByAHkAewAkAGEAZgB0AGUAcgA9AEkAbgB2AG8AawBlAC0AUgBlAHMAdABNAGUAdABoAG8AZAAgAC0AVQByAGkAIAAnAGgAdAB0AHAAOgAvAC8AMQAyADcALgAwAC4AMAAuADEAOgA4ADcANgA1AC8AaABlAGEAbAB0AGgAJwAgAC0AVABpAG0AZQBvAHUAdABTAGUAYwAgADIAOwBpAGYAKAAkAGEAZgB0AGUAcgAuAG8AawAgAC0AZQBxACAAJAB0AHIAdQBlACAALQBhAG4AZAAgACQAYQBmAHQAZQByAC4AYwBhAHAAYQBiAGkAbABpAHQAaQBlAHMALgByAGUAcAByAGkAbgB0AEoAbwB1AHIAbgBhAGwAVgAyACAALQBlAHEAIAAkAHQAcgB1AGUAKQB7ACQAbwBrAD0AJAB0AHIAdQBlADsAYgByAGUAYQBrAH0AfQBjAGEAdABjAGgAewB9AAoAIAAgACAAIAB9AAoAIAAgACAAIABpAGYAKAAtAG4AbwB0ACAAJABvAGsAKQB7AHQAaAByAG8AdwAgACcAQwBvAHIAcgBlAHoAaQBvAG4AZQAgAHMAYQBsAHYAYQB0AGEALgAgAFIAaQBhAHYAdgBpAGEAIABpAGwAIABQAEMAIABwAGUAcgAgAGEAdgB2AGkAYQByAGUAIABpAGwAIABjAG8AbgBuAGUAdAB0AG8AcgBlACAAYQBnAGcAaQBvAHIAbgBhAHQAbwAuACcAfQAKACAAIAAgACAAVwByAGkAdABlAC0ASABvAHMAdAAgACcAJwAKACAAIAAgACAAVwByAGkAdABlAC0ASABvAHMAdAAgACcAQwBPAFIAUgBFAFoASQBPAE4ARQAgAEkATgBTAFQAQQBMAEwAQQBUAEEALgAnACAALQBGAG8AcgBlAGcAcgBvAHUAbgBkAEMAbwBsAG8AcgAgAEcAcgBlAGUAbgAKACAAIAAgACAAVwByAGkAdABlAC0ASABvAHMAdAAgACcASQBuACAATwBwAHQAeQBrAGUAcgAgAGEAcAByAGkAIABNAGUAcwBzAGkAbgBhACAAUgBvAHMAYQBsAGkAYQAgAD4AIABTAGMAbwBuAHQAcgBpAG4AbwAgAHIAZQBnAGkAcwB0AHIAYQB0AG8AIAA+ACAAUgBpAHMAdABhAG0AcABhACAAcwB1ACAAUgBDAEgAIABSAFQALgAnAAoAIAAgACAAIABXAHIAaQB0AGUALQBIAG8AcwB0ACAAJwBTAGUAbABlAHoAaQBvAG4AYQAgADEAMQA2ADgALQAwADAAMAA1ACAAZABlAGwAIAAxADkALwAwADkALwAyADAAMgA2ACwAIAAzADAALAAwADAAIABlAHUAcgBvAC4AJwAKACAAIAAgACAAVwByAGkAdABlAC0ASABvAHMAdAAgACcATgBlAHMAcwB1AG4AIABwAGEAZwBhAG0AZQBuAHQAbwAgAG8AIABkAG8AYwB1AG0AZQBuAHQAbwAgAGYAaQBzAGMAYQBsAGUAIABlACAAcwB0AGEAdABvACAAYwByAGUAYQB0AG8AIABkAGEAbABsACAAYQBnAGcAaQBvAHIAbgBhAG0AZQBuAHQAbwAuACcACgAgACAAfQAgAGMAYQB0AGMAaAAgAHsACgAgACAAIAAgAFcAcgBpAHQAZQAtAEgAbwBzAHQAIAAoACcARQBSAFIATwBSAEUAOgAgACcAKwAkAF8ALgBFAHgAYwBlAHAAdABpAG8AbgAuAE0AZQBzAHMAYQBnAGUAKQAgAC0ARgBvAHIAZQBnAHIAbwB1AG4AZABDAG8AbABvAHIAIABSAGUAZAAKACAAIAAgACAAVwByAGkAdABlAC0ASABvAHMAdAAgACcAUwBlACAAbgBlAGMAZQBzAHMAYQByAGkAbwAsACAAaQBuAHYAaQBhACAAdQBuAGEAIABmAG8AdABvACAAZABpACAAcQB1AGUAcwB0AGEAIABmAGkAbgBlAHMAdAByAGEALgAnAAoAIAAgACAAIAB0AGgAcgBvAHcACgAgACAAfQAgAGYAaQBuAGEAbABsAHkAIAB7AAoAIAAgACAAIABpAGYAKAAkAGwAbwBjAGsAKQB7ACQAbABvAGMAawAuAEQAaQBzAHAAbwBzAGUAKAApAH0ACgAgACAAIAAgAGkAZgAoAFQAZQBzAHQALQBQAGEAdABoACAALQBMAGkAdABlAHIAYQBsAFAAYQB0AGgAIAAkAHQAZQBtAHAAKQB7AFIAZQBtAG8AdgBlAC0ASQB0AGUAbQAgAC0ATABpAHQAZQByAGEAbABQAGEAdABoACAAJAB0AGUAbQBwACAALQBGAG8AcgBjAGUAIAAtAEUAcgByAG8AcgBBAGMAdABpAG8AbgAgAFMAaQBsAGUAbgB0AGwAeQBDAG8AbgB0AGkAbgB1AGUAfQAKACAAIAB9AAoAfQAKAGkAZgAoACQAZQBuAHYAOgBPAFAAVABZAEsARQBSAF8AUgBFAFAAUgBJAE4AVABfAFAAQQBUAEMASABfAEwASQBCAFIAQQBSAFkAXwBPAE4ATABZACAALQBuAGUAIAAnADEAJwApAHsASQBuAHMAdABhAGwAbAAtAFIAZQBwAHIAaQBuAHQASgBvAHUAcgBuAGEAbABQAGEAdABjAGgAfQAKAA==
+:: INIZIO SCRIPT
+# Aggiorna la ristampa nel connettore Optyker RCH installato su questo PC.
+# Sostituisce solo le funzioni elencate qui sotto, dopo una copia di sicurezza, e riavvia il connettore.
+# Se il connettore aggiornato non parte, rimette da solo la versione precedente.
+# Non emette, non annulla e non stampa nessuno scontrino; non esegue chiusure.
+$ErrorActionPreference='Stop'
+$ReprintFunctions=[ordered]@{}
+$ReprintFunctions['Request-Printer']=@'
+function Request-Printer([string]$method,[string]$body='',[int]$timeoutMs=10000) {
+  $req = [System.Net.HttpWebRequest]::Create($PrinterUrl)
+  $req.Method = $method
+  $req.AllowAutoRedirect = $false
+  $req.Proxy = $null
+  $req.ServicePoint.Expect100Continue = $false
+  $req.KeepAlive = $false
+  $req.SendChunked = $false
+  $req.Timeout = $timeoutMs
+  $req.ReadWriteTimeout = $timeoutMs
+  if($method -eq 'POST'){
+    $req.ContentType = 'application/xml'
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
+    $req.ContentLength = $bytes.Length
+    $stream = $req.GetRequestStream()
+    try {$stream.Write($bytes,0,$bytes.Length)} finally {$stream.Dispose()}
+  }
+  $response = $req.GetResponse()
+  try {
+    if([int]$response.StatusCode -ne 200){throw "Risposta HTTP RCH $([int]$response.StatusCode)."}
+    $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+    try {
+      $buffer = New-Object char[] 4096
+      $result = New-Object System.Text.StringBuilder
+      while(($n = $reader.Read($buffer,0,$buffer.Length)) -gt 0){
+        if($result.Length+$n -gt 1048576){throw 'Risposta RCH troppo grande.'}
+        [void]$result.Append($buffer,0,$n)
+      }
+      return $result.ToString()
+    } finally {$reader.Dispose()}
+  } finally {$response.Dispose()}
+}
+'@
+$ReprintFunctions['Send-RchCommand']=@'
+function Send-RchCommand([string]$command,[int]$timeoutMs=10000) {
+  return Request-Printer 'POST' (Build-RchXml $command) $timeoutMs
+}
+'@
+$ReprintFunctions['Assert-ReprintJournal']=@'
+function Assert-ReprintJournal([string]$raw,$job) {
+  # OPTYKER_REPRINT_JOURNAL_V3: a day with two daily closures returns several management documents,
+  # before and after the receipt. They are accepted but never used as evidence.
+  $status=Parse-Rch $raw
+  if(-not $status.ok -or $status.lastCmd -ne 1){throw 'Lettura documento RCH non confermata.'}
+  $xml=Read-SafeXml $raw;$nodes=$xml.SelectNodes('/Service/EJ')
+  if($nodes.Count -ne 1){throw 'Documento non trovato nel giornale RCH.'}
+  $text=$nodes[0].InnerText.Replace("`r",'')
+  # The range may select ONE commercial document only: the chosen receipt.
+  $numbers=[regex]::Matches($text,'(?m)^[ \t]*DOCUMENTO(?:[ \t]+COMMERCIALE)?[ \t]+N[.\u00b0]?[ \t]*(\d{4}-\d{4})[ \t]*$')
+  if($numbers.Count -ne 1 -or $numbers[0].Groups[1].Value -cne $job.document_number){throw 'Il documento nel giornale non corrisponde allo scontrino selezionato.'}
+  # Isolate the receipt: from the closest title above its number to the next document title.
+  $at=$numbers[0].Index;$after=$at+$numbers[0].Length;$start=0;$end=$text.Length
+  $title='(?m)^[ \t]*DOCUMENTO (?:COMMERCIALE|GESTIONALE)[ \t]*$'
+  $above=[regex]::Matches($text.Substring(0,$at),$title)
+  if($above.Count){$start=$above[$above.Count-1].Index}
+  $below=[regex]::Match($text.Substring($after),$title)
+  if($below.Success){$end=$after+$below.Index}
+  $head=$text.Substring($start,$at-$start);$tail=$text.Substring($after,$end-$after)
+  # Value printed closest to the number: just above it, otherwise just below.
+  $closest={param([string]$pattern)
+    $found=[regex]::Matches($head,$pattern)
+    if($found.Count){return $found[$found.Count-1].Groups[1].Value}
+    return [regex]::Match($tail,$pattern).Groups[1].Value
+  }
+  $printed=([string](& $closest '(?m)^[ \t]*(\d{2}[-/]\d{2}[-/]\d{4})[ \t]+\d{2}:\d{2}(?::\d{2})?[ \t]*$')).Replace('/','-')
+  $date=[datetime]::MinValue
+  if(-not [datetime]::TryParseExact($printed,'dd-MM-yyyy',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$date) -or $date.ToString('yyyy-MM-dd') -cne $job.document_date -or -not [regex]::IsMatch($head+$tail,'(?<![A-Z0-9])'+[regex]::Escape([string]$job.serial)+'(?![A-Z0-9])')){throw 'Data o matricola del documento non corrispondente.'}
+  if($null -ne $job.total){
+    $total=[string](& $closest '(?m)^[ \t]*TOTALE COMPLESSIVO[ \t]+(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})[ \t]*(?:EUR|\u20ac)?[ \t]*$')
+    if(-not $total){throw 'Importo dello scontrino non leggibile nel giornale.'}
+    $amount=[decimal]::Parse($total.Replace('.','').Replace(',','.'),[Globalization.CultureInfo]::InvariantCulture)
+    if($amount -ne [decimal]$job.total){throw 'Importo dello scontrino non corrispondente.'}
+  }
+}
+'@
+$ReprintFunctions['Reprint-Receipt']=@'
+function Reprint-Receipt($request) {
+  Assert-WindowsFiscalPlatform
+  $job=Get-ReprintJob $request
+  if([string]$job.id -cne [string]$request.jobId){throw 'Operazione cloud non corrispondente alla richiesta.'}
+  if($job.state -cne 'completed' -or $job.serial -cne '72IV6003831' -or [string]$job.document_number -cnotmatch '^[0-9]{4}-[0-9]{4}$'){throw 'Lo scontrino deve avere numero e data confermati.'}
+  $date=[datetime]::MinValue
+  if(-not [datetime]::TryParseExact([string]$job.document_date,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$date) -or $date.Year -lt 2015 -or $date.Year -gt 2099 -or $date.Date -gt [datetime]::Now.Date){throw 'Data documento non valida.'}
+  $parts=([string]$job.document_number).Split('-');$number=[int]$parts[1]
+  if([int]$parts[0] -le 0 -or $number -le 0){throw 'Numero documento non valido.'}
+  # Manuale PRINT!F v14, p24. Limit both ends to ONE document; verify the full number (including closure) before printing.
+  $range='/&'+$date.ToString('ddMMyy',[Globalization.CultureInfo]::InvariantCulture)+'/['+$number+'/]'+$number
+  New-Item -ItemType Directory -Force -Path $JournalRoot | Out-Null
+  $lock=[IO.File]::Open((Join-Path $JournalRoot 'printer.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+  $printStarted=$false
+  try {
+    Assert-IdleRegister
+    if((Read-RchValue '<</?m' 'm') -cne $job.serial){throw 'La RCH collegata non corrisponde alla matricola dello scontrino.'}
+    Sync-VerifiedReprintJournal $job
+    Assert-NoUncertainReceipt
+    try {
+      $z=Parse-Rch (Send-RchCommand '=C3')
+      if(-not $z.ok -or $z.lastCmd -ne 1){throw 'Accesso al giornale RCH non confermato.'}
+      Assert-ReprintJournal (Send-RchCommand ('=C452/$0'+$range) 30000) $job
+      $printStarted=$true
+      $ack=Parse-Rch (Send-RchCommand ('=C452/$1'+$range) 60000)
+      if(-not $ack.ok -or $ack.lastCmd -ne 1){throw 'Ristampa non confermata.'}
+    } finally {
+      # A copy with several documents may still be printing: =C1 only selects REG and is safe to repeat.
+      $reg=$null
+      for($i=0;$i -lt 12 -and -not ($reg -and $reg.ok -and $reg.lastCmd -eq 1);$i++){
+        if($i){Start-Sleep -Milliseconds 1500}
+        try{$reg=Parse-Rch (Send-RchCommand '=C1')}catch{$reg=$null}
+      }
+      if(-not $reg -or -not $reg.ok -or $reg.lastCmd -ne 1){throw 'Verifica il ritorno della RCH in REG.'}
+      for($i=0;$i -lt 8;$i++){
+        try{Assert-IdleRegister;break}catch{if($i -eq 7){throw};Start-Sleep -Milliseconds 1000}
+      }
+    }
+    return @{ok=$true;reprinted=$true;documentNumber=$job.document_number;documentDate=$job.document_date;emittedFiscalDocument=$false}
+  } catch {
+    if($printStarted){throw 'Comando di ristampa inviato, ma esito non confermato. Controlla carta, documento e ritorno in REG prima di riprovare.'}
+    throw
+  } finally {$lock.Dispose()}
+}
+'@
+function Get-PatchedReprintSource([string]$source) {
+  $tokens=$null;$errors=$null
+  $ast=[Management.Automation.Language.Parser]::ParseInput($source,[ref]$tokens,[ref]$errors)
+  if($errors.Count){throw 'Il connettore installato contiene errori di sintassi.'}
+  $newline=if($source.Contains("`r`n")){"`r`n"}else{"`n"}
+  $edits=@()
+  foreach($name in @($ReprintFunctions.Keys)){
+    $found=@($ast.FindAll({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $name},$true))
+    if($found.Count -ne 1){throw ('Funzione '+$name+' non riconosciuta: nessun aggiornamento applicato.')}
+    $edits+=[pscustomobject]@{start=$found[0].Extent.StartOffset;end=$found[0].Extent.EndOffset;text=$ReprintFunctions[$name].Replace("`r`n","`n").Replace("`n",$newline)}
+  }
+  $patched=$source
+  foreach($edit in ($edits | Sort-Object start -Descending)){$patched=$patched.Substring(0,$edit.start)+$edit.text+$patched.Substring($edit.end)}
+  if(-not $patched.Contains('reprintJournalV3=$true;')){
+    if(([regex]::Matches($patched,[regex]::Escape('reprintReceipt=$true;'))).Count -ne 1){throw 'Configurazione ristampa non riconosciuta.'}
+    $patched=$patched.Replace('reprintReceipt=$true;','reprintJournalV3=$true;reprintReceipt=$true;')
+  }
+  $errors=$null
+  $null=[Management.Automation.Language.Parser]::ParseInput($patched,[ref]$tokens,[ref]$errors)
+  if($errors.Count){throw 'Verifica aggiornamento fallita: nessuna modifica applicata.'}
+  return $patched
+}
+
+function Restart-RchConnector([string]$target,[string]$ip) {
+  Get-CimInstance Win32_Process | Where-Object {
+    $_.ProcessId -ne $PID -and $_.Name -match '^(powershell|pwsh)\.exe$' -and $_.CommandLine -and $_.CommandLine.IndexOf('rch-optyker-connector.ps1',[StringComparison]::OrdinalIgnoreCase) -ge 0
+  } | ForEach-Object {Stop-Process -Id $_.ProcessId -Force}
+  Start-Sleep -Milliseconds 700
+  Start-Process -FilePath 'powershell.exe' -ArgumentList ('-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "'+$target+'" -PrinterIp '+$ip+' -Port 8765') -WindowStyle Hidden
+}
+
+function Wait-RchConnector([bool]$updated) {
+  for($i=0;$i -lt 40;$i++){
+    Start-Sleep -Milliseconds 500
+    try {
+      $h=Invoke-RestMethod -Uri 'http://127.0.0.1:8765/health' -TimeoutSec 2
+      if($h.ok -eq $true -and (-not $updated -or $h.capabilities.reprintJournalV3 -eq $true)){return $true}
+    } catch {}
+  }
+  return $false
+}
+
+function Test-ReprintProbe([string]$target,[string]$ip,[string]$probe) {
+  # Prova facoltativa sulla cassa: legge uno scontrino noto con le funzioni installate. Non stampa nulla.
+  if($probe -notmatch '^(\d{4}-(\d{4})),(\d{4})-(\d{2})-(\d{2}),(\d+)$'){throw 'Prova richiesta non valida.'}
+  $job=[pscustomobject]@{document_number=$Matches[1];document_date=($Matches[3]+'-'+$Matches[4]+'-'+$Matches[5]);serial='72IV6003831';total=[decimal]$Matches[6]}
+  $number=[int]$Matches[2]
+  $range='/&'+$Matches[5]+$Matches[4]+$Matches[3].Substring(2)+'/['+$number+'/]'+$number
+  . $target -PrinterIp $ip -LibraryOnly
+  Assert-IdleRegister
+  if((Read-RchValue '<</?m' 'm') -cne $job.serial){throw 'La cassa collegata non e quella attesa.'}
+  $raw=''
+  try {
+    $z=Parse-Rch (Send-RchCommand '=C3')
+    if(-not $z.ok){throw 'La cassa non apre il giornale.'}
+    $raw=Send-RchCommand ('=C452/$0'+$range) 30000
+  } finally {
+    $reg=$null
+    for($i=0;$i -lt 12 -and -not ($reg -and $reg.ok -and $reg.lastCmd -eq 1);$i++){
+      if($i){Start-Sleep -Milliseconds 1500}
+      try{$reg=Parse-Rch (Send-RchCommand '=C1')}catch{$reg=$null}
+    }
+  }
+  Assert-IdleRegister
+  Write-Host (' Documenti che la cassa restituisce per '+$job.document_number+':')
+  foreach($node in (Read-SafeXml $raw).SelectNodes('/Service/EJ')){
+    foreach($m in [regex]::Matches($node.InnerText.Replace("`r",''),'(?m)^[ \t]*((?:DOCUMENTO|DOC\.|CHIUSURA GIORNALIERA)[^\n]*)$')){Write-Host ('  - '+($m.Groups[1].Value -replace '\s+',' ').Trim())}
+  }
+  Assert-ReprintJournal $raw $job
+}
+
+function Install-ReprintJournalPatch {
+  $base=Join-Path ([string]$env:LOCALAPPDATA) 'OptykerRCH'
+  $target=Join-Path $base 'rch-optyker-connector.ps1'
+  $temp=Join-Path $base ('reprint-journal-'+[guid]::NewGuid()+'.tmp')
+  $lock=$null
+  try {
+    Write-Host ''
+    Write-Host ' Correzione del pulsante Ristampa di Optyker (giorni con due chiusure).'
+    Write-Host ' Non stampa e non emette nessuno scontrino. Tieni libera la cassa per un minuto.'
+    Write-Host ''
+    if(-not (Test-Path -LiteralPath $target -PathType Leaf)){throw 'Apri questo file sul PC Windows collegato alla cassa.'}
+    $h=Invoke-RestMethod -Uri 'http://127.0.0.1:8765/health' -TimeoutSec 5
+    if($h.ok -ne $true -or $h.capabilities.reprintReceipt -ne $true){throw 'Avvia il connettore Optyker RCH prima di aggiornare.'}
+    $address=$null
+    if(-not [Net.IPAddress]::TryParse([string]$h.printer,[ref]$address) -or $address.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork){throw 'Indirizzo della RCH non valido.'}
+    $ip=$address.ToString()
+    $journal=Join-Path $base 'receipts'
+    if(-not (Test-Path -LiteralPath $journal -PathType Container)){throw 'Archivio locale RCH non trovato.'}
+    # Il blocco esclusivo della stampante impedisce emissioni e ristampe durante l'aggiornamento.
+    $lock=[IO.File]::Open((Join-Path $journal 'printer.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    $status=Invoke-RestMethod -Uri 'http://127.0.0.1:8765/status' -TimeoutSec 12
+    if($status.ok -ne $true -or [string]$status.mode -notmatch '^REG(?:\s*\(OP\s*\d+\))?$' -or [string]$status.idleState -cne '0'){throw 'La RCH deve essere pronta in REG, con tutti i documenti chiusi.'}
+    foreach($field in @('busy','errorCode','printerError','paperEnd','coverOpen')){
+      if($null -eq $status.$field -or [int]$status.$field -ne 0){throw 'La RCH segnala un errore: completa la verifica prima di aggiornare.'}
+    }
+    $source=[IO.File]::ReadAllText($target)
+    $patched=Get-PatchedReprintSource $source
+    if($patched -ceq $source -and $h.capabilities.reprintJournalV3 -eq $true){
+      Write-Host ' Correzione gia installata.' -ForegroundColor Green
+    } else {
+      [IO.File]::WriteAllText($temp,$patched,(New-Object Text.UTF8Encoding($true)))
+      $backup=$target+'.prima-ristampa-chiusure-'+(Get-Date -Format 'yyyyMMddHHmmss')+'-'+[guid]::NewGuid().ToString('N')
+      [IO.File]::Replace($temp,$target,$backup)
+      Restart-RchConnector $target $ip
+      if(-not (Wait-RchConnector $true)){
+        [IO.File]::Copy($backup,$target,$true)
+        Restart-RchConnector $target $ip
+        if(Wait-RchConnector $false){throw 'La versione aggiornata non si e avviata: ho rimesso quella di prima, che funziona.'}
+        throw 'Ho rimesso la versione di prima. Riavvia il PC per far ripartire il collegamento con la cassa.'
+      }
+      Write-Host ' CORREZIONE INSTALLATA E ATTIVA.' -ForegroundColor Green
+    }
+    if($env:OPTYKER_REPRINT_PROBE){
+      Test-ReprintProbe $target $ip $env:OPTYKER_REPRINT_PROBE
+      Write-Host ' PROVA SUPERATA: il pulsante Ristampa riconosce lo scontrino. Nulla e stato stampato.' -ForegroundColor Green
+    }
+  } catch {
+    Write-Host (' ERRORE: '+$_.Exception.Message) -ForegroundColor Red
+    throw
+  } finally {
+    if($lock){$lock.Dispose()}
+    if(Test-Path -LiteralPath $temp){Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue}
+  }
+}
+if($env:OPTYKER_REPRINT_PATCH_LIBRARY_ONLY -ne '1'){Install-ReprintJournalPatch}
