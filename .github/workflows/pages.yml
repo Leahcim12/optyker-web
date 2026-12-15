@@ -232,6 +232,11 @@ jobs:
           python scripts/apply_agenda_edit_simple.py
           python scripts/check_desktop_html.py
 
+      - name: Diego Panseri fuori dal login e dai menu operatore
+        run: |
+          python scripts/apply_remove_operator_diego_20261215.py
+          python scripts/check_desktop_html.py
+
       - name: Carica sito GitHub Pages
         uses: actions/upload-pages-artifact@v3
         with:
