@@ -7,6 +7,7 @@ on:
       - 'scripts/vercel-build-20261013.sh'
       - 'tests/login-senza-diego*'
       - '.github/workflows/login-senza-diego-check.yml'
+      - '.github/workflows/pages.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -55,7 +56,7 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Login e menu senza Diego (pagina reale, rete bloccata)
         run: timeout 240s python tests/login-senza-diego.browser.py
-      - name: Verifica sul sito pubblicato (www.optyker.it)
+      - name: Verifica sui siti pubblicati (www.optyker.it e GitHub Pages)
         if: github.ref == 'refs/heads/main'
         run: |
           python - <<'PY'
@@ -63,21 +64,22 @@ jobs:
           from urllib.request import Request,urlopen
           MARK='OPTYKER_OPERATOR_DIEGO_REMOVED_20261215'
           OPTION=re.compile(r'<option\b[^>]*(?:\bvalue=\\?["\']Diego\s+Pans(?:i)?eri|>\s*Diego\s+Pans(?:i)?eri)',re.I)
-          def get(path):
-              req=Request('https://www.optyker.it/'+path+'?diego_verify='+str(time.time_ns()),headers={'Cache-Control':'no-cache'})
+          def get(url):
+              req=Request(url+'?diego_verify='+str(time.time_ns()),headers={'Cache-Control':'no-cache'})
               return urlopen(req,timeout=25).read().decode('utf-8','replace')
-          for attempt in range(30):
-              try:
-                  for path in ('','gestionale-v2/','gestionale-v3/'):
-                      html=get(path)
-                      assert MARK in html,'rilascio non ancora online in /'+path
-                      assert not OPTION.search(html),'voce Diego Panseri ancora online in /'+path
-                  print('::notice title=Pubblicato su www.optyker.it::login e menu senza Diego Panseri online in /, /gestionale-v2/, /gestionale-v3/')
-                  break
-              except Exception as exc:
-                  print('Controllo pubblicazione',attempt+1,str(exc),flush=True)
-                  if attempt==29:
-                      print('::error title=Pubblicazione su www.optyker.it::'+str(exc))
-                      raise
-                  time.sleep(10)
+          for site in ('https://www.optyker.it/','https://leahcim12.github.io/optyker-web/'):
+              for attempt in range(30):
+                  try:
+                      for path in ('','gestionale-v2/','gestionale-v3/'):
+                          html=get(site+path)
+                          assert MARK in html,'rilascio non ancora online in '+site+path
+                          assert not OPTION.search(html),'voce Diego Panseri ancora online in '+site+path
+                      print('::notice title=Pubblicato::login e menu senza Diego Panseri online in '+site+' (/, gestionale-v2/, gestionale-v3/)')
+                      break
+                  except Exception as exc:
+                      print('Controllo pubblicazione',site,attempt+1,str(exc),flush=True)
+                      if attempt==29:
+                          print('::error title=Pubblicazione::'+str(exc))
+                          raise
+                      time.sleep(10)
           PY
