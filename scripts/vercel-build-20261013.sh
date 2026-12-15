@@ -97,3 +97,9 @@ node --check ddt-edit.js
 python scripts/apply_ddt_letterhead_20261215.py
 python scripts/apply_ddt_edit_20261215.py
 python scripts/check_desktop_html.py
+
+# Operatori 20261215: Diego Panseri non è più un operatore (account eliminato da optyker_operator_profiles). Esce dal
+# menu utenti del login e da ogni menu operatore: ensureDiego() dell'agenda non lo rimette più. Lo storico nel database
+# (appuntamenti, schede, vendite) conserva il suo nome. Resta l'ultimo passo della build.
+python scripts/apply_remove_operator_diego_20261215.py
+python scripts/check_desktop_html.py
