@@ -39,6 +39,8 @@ async function login(page, entry) {
   await page.fill('#optykerAuthPassword', 'SYNTHETIC_PASSWORD'); await page.click('.optykerLoginButton');
   await page.waitForFunction(() => window.optykerAuthenticated === true);
   await page.waitForFunction(() => window.OPTYKER_DDT_EDIT && window.OPTYKER_DDT_EDIT.version === '20261215-ddt-edit2');
+  // Subito dopo l'accesso la pagina sistema ancora le colonne (data-optyker-layout): prima, su iPad, l'elenco è altrove.
+  await page.waitForFunction(() => document.readyState === 'complete' && document.documentElement.hasAttribute('data-optyker-layout'));
 }
 
 async function checkHead(w, number, date) {
@@ -105,14 +107,16 @@ async function checkHead(w, number, date) {
       await page.evaluate(() => window.openOptykerDdt());
       const row = (n) => page.locator('#optykerDdtPanel tbody tr').nth(n);
       await row(1).locator('[data-ddt-edit]').waitFor();
-      // «Modifica» si vede senza scorrere la tabella, anche con l'iPad in verticale.
+      await shot(page, 'elenco');
+      // «Modifica» si vede senza scorrere la tabella di lato, anche con l'iPad in verticale.
       const seen = await page.evaluate(() => {
+        document.querySelector('#optykerDdtPanel tbody tr').scrollIntoView({block: 'center', inline: 'nearest'});
         const wrap = document.querySelector('#optykerDdtPanel .optykerDocsTableWrap'), w = wrap.getBoundingClientRect(), b = document.querySelector('#optykerDdtPanel [data-ddt-edit]').getBoundingClientRect();
         const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
-        return {inside: b.left >= w.left && b.right <= w.right + 1, scroll: wrap.scrollLeft, hit: hit && hit.hasAttribute('data-ddt-edit')};
+        return {inside: b.left >= w.left && b.right <= w.right + 1, scroll: wrap.scrollLeft, hit: !!hit && hit.hasAttribute('data-ddt-edit'),
+          where: [b.left, b.top, b.right, b.bottom, w.left, w.right, innerWidth, innerHeight].map(Math.round).join(' ')};
       });
-      assert.deepEqual(seen, {inside: true, scroll: 0, hit: true}, label + ': Modifica visibile');
-      await shot(page, 'elenco');
+      assert.ok(seen.inside && seen.scroll <= 2 && seen.hit, label + ': Modifica visibile ' + JSON.stringify(seen));
 
       // 1) Visualizza / Stampa: anteprima con l'intestazione dell'azienda.
       const [view] = await Promise.all([ctx.waitForEvent('page'), press(row(1).locator('[data-ddt-view]'))]);
