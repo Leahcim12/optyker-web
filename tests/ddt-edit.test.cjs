@@ -207,6 +207,12 @@ async function checkHead(w,number,date){
   await page.waitForFunction(()=>/Impossibile caricare le ditte/.test(document.getElementById('optykerDdtToast').textContent));
   assert.equal(await val('ddtECompany'),'co-9');
   await page.click('#ddtEClose');await page.waitForFunction(()=>!document.querySelector('#optykerDdtEditModal.open'));
+  // …and it never shows up in the next document.
+  await page.locator('#optykerDdtPanel tbody tr').nth(2).locator('[data-ddt-edit]').click();
+  await page.selectOption('#ddtERecipientType','company');
+  await page.waitForFunction(()=>/Ditte non disponibili/.test(document.getElementById('ddtECompany').textContent));
+  assert.equal(await val('ddtECompany'),'');
+  await page.click('#ddtEClose');await page.waitForFunction(()=>!document.querySelector('#optykerDdtEditModal.open'));
   delete fail.list_companies;
   await page.locator('#optykerDdtPanel tbody tr').nth(1).locator('[data-ddt-edit]').click();
   await page.waitForSelector('#optykerDdtEditModal.open');

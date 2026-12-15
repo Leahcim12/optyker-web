@@ -222,7 +222,8 @@
     E('ddtEItems').innerHTML='';
     var items=Array.isArray(r.items)?r.items:[];
     if(items.length)items.forEach(function(x){addItem(x)});else addItem({});
-    if(type==='company'){E('ddtECompany').innerHTML='<option value="'+esc(S.companyId)+'">'+esc(r.customer_name||'Ditta attuale')+'</option>';E('ddtECompany').value=S.companyId}
+    // Solo la ditta di questo DDT, mai quella del documento aperto prima; l'elenco completo arriva da loadCompanies.
+    E('ddtECompany').innerHTML=S.companyId?'<option value="'+esc(S.companyId)+'">'+esc(r.customer_name||'Ditta attuale')+'</option>':'<option value="">Caricamento ditte…</option>';
     showRecipient(type);
     setBusy(false);
     S.initial=JSON.stringify(payload());
