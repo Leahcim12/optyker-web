@@ -1,0 +1,83 @@
+name: Verifica login senza Diego Panseri
+on:
+  push:
+    branches: [login-senza-diego, main]
+    paths:
+      - 'scripts/apply_remove_operator_diego_20261215.py'
+      - 'scripts/vercel-build-20261013.sh'
+      - 'tests/login-senza-diego*'
+      - '.github/workflows/login-senza-diego-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build the exact Vercel artifact
+        env:
+          VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
+        run: |
+          python -m py_compile scripts/apply_remove_operator_diego_20261215.py
+          bash scripts/vercel-build-20261013.sh
+          for f in _site/index.html _site/gestionale-v2/index.html _site/gestionale-v3/index.html; do
+            test "$(grep -o 'OPTYKER_OPERATOR_DIEGO_REMOVED_20261215' "$f" | wc -l)" = 1 || { echo "::error::$f: segno OPTYKER_OPERATOR_DIEGO_REMOVED_20261215 assente o duplicato"; exit 1; }
+          done
+      - name: Citazioni del nome rimaste fuori dai menu (solo informative)
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          NAME=re.compile(r'Diego\s+Pans(?:i)?eri',re.I)
+          html=Path('_site/index.html').read_text(encoding='utf-8')
+          hits=list(NAME.finditer(html))
+          print('Citazioni rimaste in index.html:',len(hits))
+          for i,m in enumerate(hits[:8]):
+              ctx=html[max(0,m.start()-150):m.end()+150].replace('%','%25').replace('\r','').replace('\n',' ⏎ ')
+              print(f'::notice title=Citazione {i+1} di {len(hits)}::{ctx}')
+          other=[str(p) for p in Path('_site').rglob('*') if p.is_file() and p.suffix in ('.js','.html','.json','.css','.mjs')
+                 and p.name!='index.html' and NAME.search(p.read_text(encoding='utf-8',errors='ignore'))]
+          print(f'::notice title=Altri file pubblicati con il nome::{len(other)} {other[:10]}')
+          PY
+      - name: Install pinned browser test dependencies
+        run: |
+          python -m pip install playwright==1.57.0 beautifulsoup4==4.13.5
+          python -m playwright install --with-deps chromium
+      - name: Login e menu senza Diego (pagina reale, rete bloccata)
+        run: timeout 240s python tests/login-senza-diego.browser.py
+      - name: Verifica sul sito pubblicato (www.optyker.it)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          python - <<'PY'
+          import re,time
+          from urllib.request import Request,urlopen
+          MARK='OPTYKER_OPERATOR_DIEGO_REMOVED_20261215'
+          OPTION=re.compile(r'<option\b[^>]*(?:\bvalue=\\?["\']Diego\s+Pans(?:i)?eri|>\s*Diego\s+Pans(?:i)?eri)',re.I)
+          def get(path):
+              req=Request('https://www.optyker.it/'+path+'?diego_verify='+str(time.time_ns()),headers={'Cache-Control':'no-cache'})
+              return urlopen(req,timeout=25).read().decode('utf-8','replace')
+          for attempt in range(30):
+              try:
+                  for path in ('','gestionale-v2/','gestionale-v3/'):
+                      html=get(path)
+                      assert MARK in html,'rilascio non ancora online in /'+path
+                      assert not OPTION.search(html),'voce Diego Panseri ancora online in /'+path
+                  print('::notice title=Pubblicato su www.optyker.it::login e menu senza Diego Panseri online in /, /gestionale-v2/, /gestionale-v3/')
+                  break
+              except Exception as exc:
+                  print('Controllo pubblicazione',attempt+1,str(exc),flush=True)
+                  if attempt==29:
+                      print('::error title=Pubblicazione su www.optyker.it::'+str(exc))
+                      raise
+                  time.sleep(10)
+          PY
