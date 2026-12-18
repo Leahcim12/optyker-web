@@ -5,7 +5,7 @@ import shutil
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / '_site'
-VERSION = '20261013-update1'
+VERSION = '20261218-guardiano1'
 TAG = '<script id="optykerRchAutoRegJs" defer src="/rch-auto-reg.js?v=' + VERSION + '"></script>'
 
 

@@ -11,13 +11,27 @@ $ErrorActionPreference='Stop'
 $WorkerVersion='2.2-daily-closure'
 # OPTYKER_RCH_REG_AUTO_20261011: daily closure confirmed on the electronic journal,
 # automatic return to REG after the closure and whenever the RCH stays idle in Z.
-$WorkerRevision='2.3-reg-auto'
+# OPTYKER_RCH_WORKER_HEARTBEAT_20261218 (2.4): ignores the empty "phantom" command of the relay,
+# writes a local heartbeat for the guardian (rch-optyker-guardian.ps1), publishes the guardian's
+# diagnosis to Optyker and restarts the guardian if it stops. Fiscal flows are unchanged.
+$WorkerRevision='2.4-guardian'
 $RelayApi='https://whgziwaegjzqsgcntesr.supabase.co/functions/v1/optyker-rch-relay-api'
 $Base=if($env:LOCALAPPDATA){Join-Path $env:LOCALAPPDATA 'OptykerRCH'}else{Join-Path ([System.IO.Path]::GetTempPath()) 'OptykerRCH'}
 $ConfigPath=Join-Path $Base 'cloud-relay.json'
 $ConnectorPath=Join-Path $Base 'rch-optyker-connector.ps1'
 $LogPath=Join-Path $Base 'cloud-relay.log'
+$HeartbeatPath=Join-Path $Base 'worker-heartbeat.json'
+$GuardianPath=Join-Path $Base 'rch-optyker-guardian.ps1'
+$GuardianStatePath=Join-Path $Base 'guardiano.json'
 $LocalOrigin='https://optyker.it'
+# RCH status is read every 8 s while something is happening, every 15 s when the RCH is idle in REG.
+$StatusRefreshActiveSeconds=8
+$StatusRefreshIdleSeconds=15
+$script:LastCommandAt=[DateTime]::MinValue
+$script:LastHeartbeatAt=[DateTime]::MinValue
+$script:LastGuardianCheck=[DateTime]::MinValue
+$script:RelayFailSince=$null
+$script:LastLogMessage='';$script:RepeatedLogCount=0;$script:RepeatedLogSince=[DateTime]::MinValue
 # A RCH left idle in Z (after a closure, by another program or from the keyboard)
 # goes back to REG after this delay. Only =C1 is sent: never a closure or a receipt.
 # Create an empty file named auto-reg-disabled in the OptykerRCH folder to switch it off.
@@ -70,7 +84,7 @@ function Invoke-LocalPost([string]$path,$payload){
 }
 function Public-CloudStatus($s){
   if($null -eq $s){return $null}
-  return @{ok=($s.ok -eq $true);mode=[string]$s.mode;idleState=[string]$s.idleState;errorCode=[int]$s.errorCode;printerError=[int]$s.printerError;paperEnd=[int]$s.paperEnd;coverOpen=[int]$s.coverOpen;busy=[int]$s.busy;lastCmd=[int]$s.lastCmd;error=[string]$s.error}
+  return @{ok=($s.ok -eq $true);mode=[string]$s.mode;idleState=[string]$s.idleState;errorCode=[int]$s.errorCode;printerError=[int]$s.printerError;paperEnd=[int]$s.paperEnd;coverOpen=[int]$s.coverOpen;busy=[int]$s.busy;lastCmd=[int]$s.lastCmd;error=[string]$s.error;rchResponse=($s.rchResponse -eq $true)}
 }
 function Test-RegReady($s){
   return $s.ok -eq $true -and [string]$s.mode -match '^REG(?:\s*\(OP\s*\d+\))?$' -and [string]$s.idleState -eq '0' -and
@@ -314,22 +328,121 @@ function Read-LocalStatus {
     $s.automaticVoidReference=($h.capabilities.automaticVoidReference -eq $true)
     $s.workerRevision=$WorkerRevision
     $s.autoReg=(Test-AutoRegEnabled)
-    return $s
-  }catch{return @{ok=$false;mode='';idleState='';errorCode=-1;printerError=-1;paperEnd=-1;coverOpen=-1;busy=-1;lastCmd=-1;error=('Connettore locale: '+$_.Exception.Message);workerRevision=$WorkerRevision}}
+  }catch{$s=@{ok=$false;mode='';idleState='';errorCode=-1;printerError=-1;paperEnd=-1;coverOpen=-1;busy=-1;lastCmd=-1;error=('Connettore locale: '+$_.Exception.Message);workerRevision=$WorkerRevision;rchResponse=$false}}
+  return (Add-GuardianDiag $s)
 }
+# BEGIN OPTYKER_RCH_WORKER_HEARTBEAT_20261218
+function ConvertTo-WorkerUtc($value){
+  # PowerShell 7 turns ISO dates of a JSON file into DateTime, Windows PowerShell 5.1 keeps strings.
+  if($null -eq $value){return $null}
+  if($value -is [DateTime]){return $value.ToUniversalTime()}
+  $parsed=[DateTime]::MinValue
+  if([DateTime]::TryParse([string]$value,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::RoundtripKind,[ref]$parsed)){return $parsed.ToUniversalTime()}
+  return $null
+}
+function Read-GuardianState {
+  if(-not (Test-Path -LiteralPath $GuardianStatePath -PathType Leaf)){return $null}
+  try{return (Get-Content -LiteralPath $GuardianStatePath -Raw -Encoding UTF8 | ConvertFrom-Json)}catch{return $null}
+}
+function Test-GuardianAlive($g){
+  if($null -eq $g){return $false}
+  $at=ConvertTo-WorkerUtc $g.at
+  return ($null -ne $at -and ([DateTime]::UtcNow-$at).TotalSeconds -le 90)
+}
+function Add-GuardianDiag($s){
+  # What the guardian found and what the shop should do, shown by Optyker next to the RCH badge.
+  $s.guardianAlive=$false;$s.guardianVersion='';$s.diag='';$s.diagText='';$s.diagSince='';$s.diagLast=''
+  try{
+    $g=Read-GuardianState
+    if($g){
+      $alive=Test-GuardianAlive $g
+      $s.guardianAlive=$alive;$s.guardianVersion=[string]$g.version;$s.diagLast=[string]$g.lastIncident
+      if($alive -and $g.diag -and [string]$g.diag.code -and [string]$g.diag.code -ne 'ok'){
+        $s.diag=[string]$g.diag.code;$s.diagText=[string]$g.diag.text;$s.diagSince=[string]$g.diag.since
+      }
+    }
+  }catch{}
+  return $s
+}
+function Write-WorkerHeartbeat($status,[bool]$relayOk,[string]$relayError,[string]$busyKind,$busyUntil,[switch]$Force){
+  # Read by the guardian: proves that this process is alive and tells it what the RCH answered.
+  $now=[DateTime]::UtcNow
+  if(-not $Force -and ($now-$script:LastHeartbeatAt).TotalSeconds -lt 5){return}
+  try{
+    New-Item -ItemType Directory -Force -Path $Base | Out-Null
+    $beat=[ordered]@{revision=$WorkerRevision;pid=$PID;at=$now.ToString('o');relayOk=$relayOk;relayError=[string]$relayError;busyKind=[string]$busyKind;busyUntil=$(if($busyUntil){([DateTime]$busyUntil).ToUniversalTime().ToString('o')}else{''});status=$status}
+    $json=ConvertTo-Json -InputObject $beat -Depth 6 -Compress
+    $tmp=$HeartbeatPath+'.tmp'
+    [System.IO.File]::WriteAllText($tmp,$json,(New-Object System.Text.UTF8Encoding($false)))
+    Move-Item -LiteralPath $tmp -Destination $HeartbeatPath -Force
+    $script:LastHeartbeatAt=$now
+  }catch{}
+}
+function Test-RemoteCommandId($cmd){
+  # The relay used to answer an empty queue with an all-null command: never run or complete it.
+  return ($null -ne $cmd -and [string]$cmd.id -match '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+}
+function Get-CommandBusySeconds([string]$kind){
+  switch($kind){'daily_closure'{return 300}'fiscal_sale'{return 200}'fiscal_void'{return 200}default{return 60}}
+}
+function Get-StatusRefreshSeconds($status,[DateTime]$now){
+  if(($now-$script:LastCommandAt).TotalMinutes -lt 5){return $StatusRefreshActiveSeconds}
+  if($null -ne $script:ZIdleSince){return $StatusRefreshActiveSeconds}
+  if($null -eq $status -or -not (Test-RegReady $status)){return $StatusRefreshActiveSeconds}
+  return $StatusRefreshIdleSeconds
+}
+function Write-RelayLogDeduped([string]$message){
+  # Same error every few seconds: one line, then a counter every 5 minutes.
+  $now=[DateTime]::UtcNow
+  if($message -ceq $script:LastLogMessage){
+    $script:RepeatedLogCount++
+    if(($now-$script:RepeatedLogSince).TotalMinutes -ge 5){Write-RelayLog ($message+' (ripetuto '+$script:RepeatedLogCount+' volte)');$script:RepeatedLogCount=0;$script:RepeatedLogSince=$now}
+    return
+  }
+  Clear-RelayLogDeduped
+  $script:LastLogMessage=$message;$script:RepeatedLogSince=$now
+  Write-RelayLog $message
+}
+function Clear-RelayLogDeduped {
+  if($script:RepeatedLogCount -gt 0){Write-RelayLog ($script:LastLogMessage+' (ripetuto '+$script:RepeatedLogCount+' volte)')}
+  $script:LastLogMessage='';$script:RepeatedLogCount=0
+}
+function Start-GuardianProcess {
+  $ps=if($env:WINDIR){Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'}else{'powershell.exe'}
+  $arguments=('-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -PrinterIp {1} -Port {2}' -f $GuardianPath,$PrinterIp,$Port)
+  Start-Process -FilePath $ps -ArgumentList $arguments -WorkingDirectory $Base -WindowStyle Hidden | Out-Null
+}
+function Test-GuardianProcessRunning {
+  return (@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -OperationTimeoutSec 15 -ErrorAction SilentlyContinue | Where-Object {$_.CommandLine -like '*rch-optyker-guardian.ps1*'}).Count -gt 0)
+}
+function Start-GuardianIfNeeded([DateTime]$now){
+  # The guardian restarts this worker; this worker restarts the guardian. One alone is enough to recover.
+  if(($now-$script:LastGuardianCheck).TotalSeconds -lt 60){return}
+  $script:LastGuardianCheck=$now
+  if(-not (Test-Path -LiteralPath $GuardianPath -PathType Leaf)){return}
+  if(Test-GuardianAlive (Read-GuardianState)){return}
+  if(Test-GuardianProcessRunning){return}
+  Start-GuardianProcess
+  Write-RelayLog 'guardian_started'
+}
+# END OPTYKER_RCH_WORKER_HEARTBEAT_20261218
 function Run-RelayCycle($config,[ref]$lastStatusAt,[ref]$cachedStatus){
   $now=[DateTime]::UtcNow
-  if($null -eq $cachedStatus.Value -or ($now-$lastStatusAt.Value).TotalSeconds -ge 8){
+  if($null -eq $cachedStatus.Value -or ($now-$lastStatusAt.Value).TotalSeconds -ge (Get-StatusRefreshSeconds $cachedStatus.Value $now)){
     $cachedStatus.Value=Read-LocalStatus;$lastStatusAt.Value=$now
     if((Invoke-AutoReg $cachedStatus.Value $now) -eq $true){$cachedStatus.Value=Read-LocalStatus;$lastStatusAt.Value=[DateTime]::UtcNow}
   }
   $poll=Invoke-Relay 'poll' @{machine_id=$config.machine_id;secret=$config.secret;connector_version=$WorkerVersion;status=$cachedStatus.Value}
   $cmd=$poll.command
-  if($null -eq $cmd){return}
+  if(-not (Test-RemoteCommandId $cmd)){Write-WorkerHeartbeat $cachedStatus.Value $true '' '' $null;return}
+  $script:LastCommandAt=[DateTime]::UtcNow
+  Write-WorkerHeartbeat $cachedStatus.Value $true '' ([string]$cmd.kind) ([DateTime]::UtcNow.AddSeconds((Get-CommandBusySeconds ([string]$cmd.kind)))) -Force
   $result=$null
   try{$result=Invoke-RemoteCommand $cmd}catch{$result=@{ok=$false;state='failed';error=$_.Exception.Message;connectorVersion=$WorkerVersion;workerRevision=$WorkerRevision};Write-RelayLog ('command_error '+$_.Exception.Message)}
   try{$null=Invoke-Relay 'complete' @{machine_id=$config.machine_id;secret=$config.secret;command_id=[string]$cmd.id;result=$result}}catch{Write-RelayLog ('complete_error '+$_.Exception.Message)}
   if([string]$cmd.kind -in @('restore_reg','daily_closure')){$cachedStatus.Value=Read-LocalStatus;$lastStatusAt.Value=[DateTime]::MinValue}
+  $script:LastCommandAt=[DateTime]::UtcNow
+  Write-WorkerHeartbeat $cachedStatus.Value $true '' '' $null -Force
 }
 
 if($LibraryOnly){return}
@@ -337,10 +450,35 @@ if([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT){throw 'Il relay 
 if(-not (Test-Path -LiteralPath $ConnectorPath -PathType Leaf)){throw 'Connettore RCH locale non installato.'}
 $config=Read-RelayConfig
 if($null -eq $config){throw 'Cloud Relay non associato. Esegui Installa collegamento iPad.'}
+# One Cloud Relay per Windows session: a copy started by the guardian and one by the startup link never run together.
+$createdMutex=$false
+$workerMutex=New-Object System.Threading.Mutex($true,'Local\OptykerRchCloudWorker',[ref]$createdMutex)
+if(-not $createdMutex){Write-RelayLog 'already_running';return}
+try{[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12}catch{}
+try{if([Net.ServicePointManager]::DefaultConnectionLimit -lt 8){[Net.ServicePointManager]::DefaultConnectionLimit=8}}catch{}
 Write-RelayLog ('start '+$WorkerVersion+' '+$WorkerRevision+' auto_reg='+(Test-AutoRegEnabled))
 $lastStatusAt=[DateTime]::MinValue;$cachedStatus=$null
-do{
-  try{Run-RelayCycle $config ([ref]$lastStatusAt) ([ref]$cachedStatus)}
-  catch{Write-RelayLog ('cycle_error '+$_.Exception.Message);if($Once){throw};Start-Sleep -Seconds 3}
-  if(-not $Once){Start-Sleep -Milliseconds 1500}
-}while(-not $Once)
+try{
+  do{
+    try{
+      Run-RelayCycle $config ([ref]$lastStatusAt) ([ref]$cachedStatus)
+      if($null -ne $script:RelayFailSince){Clear-RelayLogDeduped;Write-RelayLog 'cycle_recovered'}
+      $script:RelayFailSince=$null
+    }catch{
+      $message=[string]$_.Exception.Message
+      Write-RelayLogDeduped ('cycle_error '+$message)
+      if($null -eq $script:RelayFailSince){$script:RelayFailSince=[DateTime]::UtcNow}
+      Write-WorkerHeartbeat $cachedStatus $false $message '' $null
+      if($Once){throw}
+      # Relay unreachable for 5 minutes: a fresh process also renews the network connections.
+      # Only when the guardian is alive, because it is the one that starts the new copy.
+      if((([DateTime]::UtcNow-$script:RelayFailSince).TotalMinutes -ge 5) -and (Test-GuardianAlive (Read-GuardianState))){Write-RelayLog 'restart_requested relay unreachable for 5 minutes';break}
+      Start-Sleep -Seconds 3
+    }
+    try{Start-GuardianIfNeeded ([DateTime]::UtcNow)}catch{}
+    if(-not $Once){Start-Sleep -Milliseconds 1500}
+  }while(-not $Once)
+} finally {
+  try{$workerMutex.ReleaseMutex()}catch{}
+  $workerMutex.Dispose()
+}

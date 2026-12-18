@@ -19,13 +19,15 @@ trap {
 $base = Join-Path $env:LOCALAPPDATA "OptykerRCH"
 $connector = Join-Path $base "rch-optyker-connector.ps1"
 $worker = Join-Path $base "rch-optyker-cloud-worker.ps1"
+$guardian = Join-Path $base "rch-optyker-guardian.ps1"
 $relayConfig = Join-Path $base 'cloud-relay.json'
 $startup = [Environment]::GetFolderPath("Startup")
 $startupHelper = Join-Path $base 'Attiva-Avvio-Automatico-RCH.ps1'
 $publicRoot = 'https://leahcim12.github.io/optyker-web/rch-connector'
 $source = "$publicRoot/rch-optyker-connector.ps1?v=20260914-cloud4"
 $workerSource = "$publicRoot/rch-optyker-cloud-worker.ps1?v=20261011-regauto1"
-$startupSource = "$publicRoot/Attiva-Avvio-Automatico-RCH.ps1?v=20260914-cloud4"
+$startupSource = "$publicRoot/Attiva-Avvio-Automatico-RCH.ps1?v=20261218-guardiano1"
+$guardianSource = "$publicRoot/rch-optyker-guardian.ps1?v=20261218-guardiano1"
 $relayApi='https://whgziwaegjzqsgcntesr.supabase.co/functions/v1/optyker-rch-relay-api'
 
 New-Item -ItemType Directory -Force -Path $base | Out-Null
@@ -100,14 +102,20 @@ Write-Host "Controllo componenti..." -ForegroundColor DarkGray
 $candidate = Join-Path $base "rch-optyker-connector.download.ps1"
 $workerCandidate = Join-Path $base "rch-optyker-cloud-worker.download.ps1"
 $startupCandidate = Join-Path $base 'Attiva-Avvio-Automatico-RCH.download.ps1'
+$guardianCandidate = Join-Path $base 'rch-optyker-guardian.download.ps1'
 
 if(-not $relayOnly){Invoke-WebRequest -UseBasicParsing -Uri $source -OutFile $candidate -TimeoutSec 60}
 Invoke-WebRequest -UseBasicParsing -Uri $workerSource -OutFile $workerCandidate -TimeoutSec 60
 Invoke-WebRequest -UseBasicParsing -Uri $startupSource -OutFile $startupCandidate -TimeoutSec 60
+Invoke-WebRequest -UseBasicParsing -Uri $guardianSource -OutFile $guardianCandidate -TimeoutSec 60
 
 $startupTokens=$null;$startupErrors=$null
 [void][System.Management.Automation.Language.Parser]::ParseFile($startupCandidate,[ref]$startupTokens,[ref]$startupErrors)
-if($startupErrors.Count -gt 0 -or (Get-Content -Raw -LiteralPath $startupCandidate) -notmatch 'Set-OptykerRchCloudAutostart'){throw 'Download avvio automatico non valido. Installazione sospesa.'}
+if($startupErrors.Count -gt 0 -or (Get-Content -Raw -LiteralPath $startupCandidate) -notmatch 'Set-OptykerRchCloudAutostart' -or (Get-Content -Raw -LiteralPath $startupCandidate) -notmatch 'Set-OptykerRchGuardianAutostart'){throw 'Download avvio automatico non valido. Installazione sospesa.'}
+$guardianTokens=$null;$guardianErrors=$null
+[void][System.Management.Automation.Language.Parser]::ParseFile($guardianCandidate,[ref]$guardianTokens,[ref]$guardianErrors)
+$guardianText=Get-Content -Raw -LiteralPath $guardianCandidate
+if($guardianErrors.Count -gt 0 -or $guardianText -notmatch 'OPTYKER_RCH_GUARDIAN_20261218' -or $guardianText.Contains('service.cgi')){throw 'Download Guardiano RCH non valido. Installazione sospesa.'}
 if(-not $relayOnly){
   $tokens=$null;$parseErrors=$null
   [void][System.Management.Automation.Language.Parser]::ParseFile($candidate,[ref]$tokens,[ref]$parseErrors)
@@ -128,19 +136,26 @@ Enroll-CloudRelay
 if(Test-Path -LiteralPath $worker){Copy-Item -LiteralPath $worker -Destination ($worker+'.previous') -Force}
 Move-Item -LiteralPath $workerCandidate -Destination $worker -Force
 Move-Item -LiteralPath $startupCandidate -Destination $startupHelper -Force
+if(Test-Path -LiteralPath $guardian){Copy-Item -LiteralPath $guardian -Destination ($guardian+'.previous') -Force}
+Move-Item -LiteralPath $guardianCandidate -Destination $guardian -Force
 
 . $startupHelper -LibraryOnly -PrinterIp $PrinterIp -Port $Port -NoPause:$NoPause
 $powerShell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $cloudPlan = Set-OptykerRchCloudAutostart $base $startup $powerShell $PrinterIp $Port
+$guardianPlan = Set-OptykerRchGuardianAutostart $base $startup $powerShell $PrinterIp $Port
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.CommandLine -like "*rch-optyker-guardian.ps1*" } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
 if($relayOnly){
   Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -like "*rch-optyker-cloud-worker.ps1*" } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Start-Process -FilePath $cloudPlan.Target -ArgumentList $cloudPlan.Arguments -WorkingDirectory $base -WindowStyle Hidden
+  Start-Process -FilePath $guardianPlan.Target -ArgumentList $guardianPlan.Arguments -WorkingDirectory $base -WindowStyle Hidden
   Start-Sleep -Seconds 3
   Write-Host ""
-  Write-Host "Cloud Relay 2.2 aggiornato." -ForegroundColor Green
+  Write-Host "Cloud Relay e Guardiano RCH aggiornati." -ForegroundColor Green
   Write-Host "L'esito fiscale incerto resta protetto e dovra essere verificato prima di nuove operazioni fiscali." -ForegroundColor Yellow
 } else {
   if(Test-Path -LiteralPath $connector){Copy-Item -LiteralPath $connector -Destination ($connector+'.previous') -Force}
@@ -151,6 +166,7 @@ if($relayOnly){
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Start-Process -FilePath $startupPlan.Target -ArgumentList $startupPlan.Arguments -WorkingDirectory $base -WindowStyle Hidden
   Start-Process -FilePath $cloudPlan.Target -ArgumentList $cloudPlan.Arguments -WorkingDirectory $base -WindowStyle Hidden
+  Start-Process -FilePath $guardianPlan.Target -ArgumentList $guardianPlan.Arguments -WorkingDirectory $base -WindowStyle Hidden
   Start-Sleep -Seconds 3
   try {
     $r = Invoke-RestMethod -UseBasicParsing -Uri "http://127.0.0.1:$Port/health" -TimeoutSec 4
@@ -158,7 +174,7 @@ if($relayOnly){
     Write-Host ""
     Write-Host "Installazione completata." -ForegroundColor Green
     Write-Host "PC Windows: collegamento locale attivo."
-    Write-Host "Cloud Relay: 2.2-daily-closure."
+    Write-Host "Cloud Relay: 2.2-daily-closure, revisione con Guardiano RCH."
     Write-Host "Registratore: $PrinterIp"
   } catch {
     Write-Host ""

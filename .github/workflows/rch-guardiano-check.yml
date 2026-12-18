@@ -1,0 +1,64 @@
+name: Verifica Guardiano RCH (collegamento sempre attivo)
+on:
+  push:
+    branches: [main, fix/rch-guardiano-20261218]
+    paths:
+      - 'rch-connector/**'
+      - 'rch-auto-reg.js'
+      - 'supabase/functions/optyker-rch-relay-api/**'
+      - 'tests/rch-*'
+      - '.github/workflows/rch-guardiano-check.yml'
+  pull_request:
+    paths:
+      - 'rch-connector/**'
+      - 'rch-auto-reg.js'
+      - 'supabase/functions/optyker-rch-relay-api/**'
+      - 'tests/rch-*'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  guardiano:
+    name: Guardiano, Cloud Relay 2.4, relay e aggiornamento (senza stampante)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Sintassi, marcatori e codifica degli script RCH
+        shell: pwsh
+        run: |
+          $files=@('rch-connector/rch-optyker-guardian.ps1','rch-connector/rch-optyker-cloud-worker.ps1','rch-connector/Aggiorna-Relay-REG.ps1','rch-connector/Installa-RCH-Optyker.ps1','rch-connector/Attiva-Avvio-Automatico-RCH.ps1','rch-connector/rch-optyker-connector.ps1')
+          foreach($f in $files){$t=$null;$e=$null;[void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f).Path,[ref]$t,[ref]$e);if($e.Count){$e|ForEach-Object{Write-Host $_.Message};throw "Parser errors in $f"}}
+          foreach($f in @('rch-connector/rch-optyker-guardian.ps1','rch-connector/rch-optyker-cloud-worker.ps1')){
+            $b=[IO.File]::ReadAllBytes((Resolve-Path $f).Path)
+            if($b[0] -ne 0xEF -or $b[1] -ne 0xBB -or $b[2] -ne 0xBF){throw ('BOM UTF-8 mancante in '+$f+': Windows PowerShell 5.1 leggerebbe male gli accenti')}
+          }
+          $a=[IO.File]::ReadAllText((Resolve-Path 'rch-connector/Aggiorna-Relay-REG.ps1').Path)
+          if($a -match '[^\x00-\x7F]'){throw 'Aggiorna-Relay-REG.ps1 deve restare ASCII (nessun BOM)'}
+          Write-Host 'Sintassi, BOM e marcatori OK'
+      - name: Test PowerShell (processi, rete e stampante simulati)
+        shell: pwsh
+        run: |
+          & ./tests/rch-guardian.test.ps1
+          & ./tests/rch-cloud-worker-guardian.test.ps1
+          & ./tests/rch-cloud-worker-reg.test.ps1
+          & ./tests/rch-relay-updater.test.ps1
+          & ./tests/rch-autostart.test.ps1
+          & ./tests/rch-emission.test.ps1
+          & ./tests/rch-connector.test.ps1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Relay API con database finto e file .bat con fine riga Windows
+        run: |
+          node tests/rch-relay-api.test.mjs
+          node --check rch-auto-reg.js
+          python3 - <<'PY'
+          from pathlib import Path
+          for name in ('Aggiorna-Relay-REG.bat','Installa-RCH-Optyker.bat'):
+              data=Path('rch-connector',name).read_bytes()
+              assert data.count(b'\n')==data.count(b'\r\n'),name+' must use CRLF'
+          print('BAT CRLF OK')
+          PY
