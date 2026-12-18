@@ -60,12 +60,23 @@ try {
   $script:corruptReadback=$true
   Assert-Throws {Set-OptykerRchAutostart $base $startup $exe '192.168.1.20' 8876}
   $script:corruptReadback=$false
+  # Guardiano RCH: same validation, own shortcut, custom connection kept.
+  $guardianFile=Join-Path $base 'rch-optyker-guardian.ps1'
+  [IO.File]::WriteAllText($guardianFile,'param([string]$PrinterIp,[int]$Port)')
+  $guardianPlan=Set-OptykerRchGuardianAutostart $base $startup $exe '192.168.1.20' 8876
+  Assert ($guardianPlan.Link.EndsWith('Optyker RCH Guardiano.lnk')) 'Guardian has its own startup shortcut'
+  Assert ($guardianPlan.Arguments.Contains('-File "'+$guardianFile+'"')) 'Guardian path must remain one quoted argument'
+  Assert ($guardianPlan.Arguments.Contains('-WindowStyle Hidden') -and $guardianPlan.Arguments.EndsWith('-PrinterIp 192.168.1.20 -Port 8876')) 'Guardian runs hidden with the same connection'
+  Assert ($guardianPlan.Link -ne $plan.Link) 'Guardian shortcut does not replace the connector shortcut'
+  Assert-Throws {Set-OptykerRchGuardianAutostart $base $startup $exe '192.168.1.20; evil' 8876}
+  Assert ([IO.File]::ReadAllText($journal) -eq $originalJournal) 'Guardian activation must preserve receipt records'
+  Remove-Item -LiteralPath $guardianPlan.Link -Force
   Remove-OptykerRchAutostart $startup
   Remove-OptykerRchAutostart $startup
   Assert (-not (Test-Path -LiteralPath $plan.Link)) 'Removal must delete the startup shortcut'
   Assert (Test-Path -LiteralPath $connector) 'Removal must preserve the installed connector'
   Assert ([IO.File]::ReadAllText($journal) -eq $originalJournal) 'Removal must preserve receipt records'
-  foreach($file in @('Attiva-Avvio-Automatico-RCH.ps1','Installa-RCH-Optyker.ps1','Disinstalla-RCH-Optyker.ps1')){
+  foreach($file in @('Attiva-Avvio-Automatico-RCH.ps1','Installa-RCH-Optyker.ps1','Disinstalla-RCH-Optyker.ps1','Aggiorna-Relay-REG.ps1','rch-optyker-guardian.ps1','rch-optyker-cloud-worker.ps1')){
     $tokens=$null; $errors=$null
     [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $root ('rch-connector/'+$file)),[ref]$tokens,[ref]$errors)
     Assert ($errors.Count -eq 0) ('Invalid script: '+$file)

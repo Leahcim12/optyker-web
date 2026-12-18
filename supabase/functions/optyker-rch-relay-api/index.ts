@@ -47,7 +47,15 @@ function safeStatus(v:any){
     error:norm(s.error).slice(0,180),
     // OPTYKER_RCH_RELAY_UPDATE_20261013: lets Optyker show the one-time PC update only when needed.
     workerRevision:norm(s.workerRevision).slice(0,40),
-    autoReg:s.autoReg===true
+    autoReg:s.autoReg===true,
+    rchResponse:s.rchResponse===true,
+    // OPTYKER_RCH_GUARDIAN_20261218: what the guardian on the PC cassa found and what the shop should do.
+    diag:norm(s.diag).slice(0,40),
+    diagText:norm(s.diagText).slice(0,240),
+    diagSince:norm(s.diagSince).slice(0,40),
+    diagLast:norm(s.diagLast).slice(0,300),
+    guardianVersion:norm(s.guardianVersion).slice(0,40),
+    guardianAlive:s.guardianAlive===true
   };
 }
 
@@ -129,7 +137,8 @@ async function poll(body:any,c:any){
   await db.from("optyker_rch_connectors").update(patch).eq("id",c.id);
   const {data,error}=await db.rpc("optyker_claim_rch_remote_command",{p_connector_id:c.id});
   if(error)throw error;
-  if(!data)return {command:null};
+  // The function returns a composite type: an empty queue comes back as an object with all fields null.
+  if(!data||!data.id)return {command:null};
   return {command:{id:data.id,kind:data.kind,job_id:data.fiscal_job_id||null,token:data.claim_token||"",expires_at:data.expires_at}};
 }
 

@@ -113,7 +113,7 @@ foreach($case in $cases){
   }else{
     Assert (-not ($script:commands -contains '=C1')) ($case.name+': uncertain closure keeps the RCH untouched for verification')
   }
-  Assert ($r.workerRevision -eq '2.3-reg-auto') ($case.name+': revision reported')
+  Assert ($r.workerRevision -eq '2.4-guardian') ($case.name+': revision reported')
 }
 # A refused REG after a confirmed closure still reports the executed closure.
 Reset-Rch 'ack' $script:sale1197;$script:refuseRegAfterClosure=$true
@@ -185,7 +185,7 @@ Assert ($script:mode -ceq 'REG') 'retry after the back-off'
 # Status published to Optyker carries the revision.
 Reset-Rch 'auto' $script:sale1197
 $s=Read-LocalStatus
-Assert ($s.workerRevision -eq '2.3-reg-auto' -and $s.autoReg -eq $true -and $s.automaticVoidReference -eq $true) 'status carries revision and auto REG flag'
+Assert ($s.workerRevision -eq '2.4-guardian' -and $s.autoReg -eq $true -and $s.automaticVoidReference -eq $true) 'status carries revision and auto REG flag'
 
 Remove-Item -LiteralPath $env:LOCALAPPDATA -Recurse -Force -ErrorAction SilentlyContinue
-Write-Host 'PASS Cloud Relay 2.3: closure verified on the journal, REG after closure, automatic REG from idle Z.'
+Write-Host 'PASS Cloud Relay 2.4: closure verified on the journal, REG after closure, automatic REG from idle Z.'

@@ -29,7 +29,7 @@ function workerBanner(ctx){
   if(active!==ctx||!info||!info.online||info.updated!==false)return;
   var card=ctx.body&&ctx.body.parentNode;if(!card||card.querySelector('.csUpdate'))return;
   var box=document.createElement('div');box.className='csUpdate';
-  box.innerHTML='<b>Aggiorna il connettore RCH sul PC cassa (una volta sola).</b> Con la versione attuale la RCH non conferma la chiusura a Optyker e il risultato resta «da verificare».';
+  box.innerHTML='<b>Aggiorna il connettore RCH sul PC cassa (una volta sola).</b> Installa il Guardiano RCH, che tiene sempre attivo il collegamento con la RCH e lo riapre da solo.';
   if(info.windows){var a=document.createElement('a');a.href=info.url;a.setAttribute('download','Aggiorna-Relay-REG.bat');a.className='csUpdateLink';a.textContent='Aggiorna connettore RCH';a.addEventListener('click',function(){setTimeout(function(){alert('Apri il file scaricato «Aggiorna-Relay-REG.bat» (se il browser avvisa, scegli «Conserva»; se Windows chiede conferma: «Ulteriori informazioni» e poi «Esegui comunque») e attendi AGGIORNAMENTO COMPLETATO. Non stampa nulla e non fa chiusure.')},400)});box.appendChild(document.createElement('br'));box.appendChild(a)}
   else box.appendChild(document.createTextNode(' Da fare sul PC della cassa: in Cassa premi «Aggiorna connettore RCH».'));
   card.insertBefore(box,ctx.body);

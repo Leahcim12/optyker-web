@@ -24,6 +24,16 @@ function Get-OptykerRchCloudStartupPlan([string]$Base,[string]$StartupFolder,[st
     WorkingDirectory=$Base
   }
 }
+function Get-OptykerRchGuardianStartupPlan([string]$Base,[string]$StartupFolder,[string]$PowerShellPath,[string]$PrinterIp,[int]$Port) {
+  # Same validation of address, port and paths as the connector plan.
+  $local=Get-OptykerRchStartupPlan $Base $StartupFolder $PowerShellPath $PrinterIp $Port
+  $guardian=Join-Path $Base 'rch-optyker-guardian.ps1'
+  return [pscustomobject]@{
+    Connector=$guardian; Link=(Join-Path $StartupFolder 'Optyker RCH Guardiano.lnk'); Target=$PowerShellPath
+    Arguments=('-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -PrinterIp {1} -Port {2}' -f $guardian,$PrinterIp,$Port)
+    WorkingDirectory=$Base
+  }
+}
 function New-OptykerRchShortcutShell { return New-Object -ComObject WScript.Shell }
 function Save-OptykerRchShortcut($plan,[string]$description) {
   if(-not (Test-Path -LiteralPath $plan.Connector -PathType Leaf)){throw 'Componente Optyker RCH non installato.'}
@@ -45,6 +55,9 @@ function Set-OptykerRchAutostart([string]$Base,[string]$StartupFolder,[string]$P
 function Set-OptykerRchCloudAutostart([string]$Base,[string]$StartupFolder,[string]$PowerShellPath,[string]$PrinterIp,[int]$Port) {
   return Save-OptykerRchShortcut (Get-OptykerRchCloudStartupPlan $Base $StartupFolder $PowerShellPath $PrinterIp $Port) 'Optyker RCH Cloud Relay - collegamento sicuro iPad'
 }
+function Set-OptykerRchGuardianAutostart([string]$Base,[string]$StartupFolder,[string]$PowerShellPath,[string]$PrinterIp,[int]$Port) {
+  return Save-OptykerRchShortcut (Get-OptykerRchGuardianStartupPlan $Base $StartupFolder $PowerShellPath $PrinterIp $Port) 'Guardiano Optyker RCH - tiene sempre attivo il collegamento con la RCH'
+}
 if($LibraryOnly){return}
 if([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT){throw 'Esegui questo file sul PC Windows della cassa.'}
 $base=Join-Path $env:LOCALAPPDATA 'OptykerRCH'
@@ -64,6 +77,7 @@ if(-not (Test-Path -LiteralPath (Join-Path $base 'rch-optyker-connector.ps1') -P
   $startup=[Environment]::GetFolderPath('Startup')
   $null=Set-OptykerRchAutostart $base $startup $powerShell $PrinterIp $Port
   $null=Set-OptykerRchCloudAutostart $base $startup $powerShell $PrinterIp $Port
+  if(Test-Path -LiteralPath (Join-Path $base 'rch-optyker-guardian.ps1') -PathType Leaf){$null=Set-OptykerRchGuardianAutostart $base $startup $powerShell $PrinterIp $Port;Write-Host 'Avvio automatico del Guardiano RCH configurato.' -ForegroundColor Green}
   Write-Host 'Avvio automatico locale + Cloud Relay configurato.' -ForegroundColor Green
   Write-Host 'Dal prossimo accesso a Windows, entrambi partiranno in background.'
 }
