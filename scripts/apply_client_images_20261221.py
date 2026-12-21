@@ -11,7 +11,8 @@ Voce grande con frecce e scorrimento, video con i comandi, documenti con «Apri�
 eliminazione con copia di recupero. Tutto con le credenziali dell'operatore.
 
 Il passo pubblica client-images.js con l'impronta del contenuto nel nome e lo carica nei tre accessi desktop.
-Si ferma se il raccoglitore della pagina non è quello con la sezione Galleria o se mancano gli elementi usati.
+Si ferma se il raccoglitore della pagina non è quello con la sezione Galleria, se mancano gli elementi usati o se il
+convertitore dei video (vendor/ffmpeg-core-*, passo apply_video_converter_20261221.py) non è stato pubblicato.
 
 Uso: python scripts/apply_client_images_20261221.py [cartella del sito, predefinita _site]
 """
@@ -49,6 +50,14 @@ def main():
     version = re.search(rb"var VERSION = '([^']+)'", raw)
     if not version:
         fail('versione mancante in client-images.js')
+    # Convertitore dei video (scripts/apply_video_converter_20261221.py): deve essere già pubblicato dove lo cerca la galleria.
+    ffmpeg_dir = re.search(rb"var FFMPEG_DIR = '(/vendor/[^']+/)'", raw)
+    if not ffmpeg_dir:
+        fail('cartella del convertitore video mancante in client-images.js')
+    for part in ('ffmpeg-core.js', 'ffmpeg-core.wasm'):
+        target = SITE / (ffmpeg_dir.group(1).decode().strip('/') + '/' + part)
+        if not target.is_file() or target.stat().st_size < 1000:
+            fail('convertitore video non pubblicato: manca ' + str(target) + ' (esegui prima apply_video_converter_20261221.py)')
     digest = hashlib.sha256(raw).hexdigest()
     name = 'client-images.' + digest[:12] + '.js'
     (SITE / name).write_bytes(raw)

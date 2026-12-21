@@ -104,9 +104,12 @@ python scripts/check_desktop_html.py
 # file fino a 50 MB nell'archivio privato optyker-client-media con indirizzi firmati (funzione optyker-client-media,
 # migrazioni supabase/migrations/*_client_images.sql e *_client_media.sql). Vista grande con frecce e scorrimento, video con
 # i comandi, PDF da aprire, nota, download ed eliminazione con copia di recupero.
+# Video che il browser non sa riprodurre (AVI dei dispositivi, WMV, MPG…): la galleria ne prepara una copia MP4 da
+# vedere con FFmpeg in WebAssembly, pubblicato qui nella stessa origine (vendor/ffmpeg-core-0.12.10, impronte controllate).
 node --check client-images.js
 node --check client-dossier.js
 node --test tests/client-images.test.cjs
+python scripts/apply_video_converter_20261221.py
 python scripts/apply_client_images_20261221.py
 python scripts/check_desktop_html.py
 

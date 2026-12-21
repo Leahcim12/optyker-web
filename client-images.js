@@ -10,10 +10,14 @@
      per i video la pagina prepara anche un fotogramma come miniatura e ne legge la durata. Per vederli o
      scaricarli la funzione dà indirizzi firmati validi un'ora. Programmi e pagine web non si caricano.
    Una voce si apre grande: frecce o scorrimento per le altre, video con i comandi, documenti con «Apri» e
-   «Scarica», nota ed Elimina (con conferma). */
+   «Scarica», nota ed Elimina (con conferma).
+   - Video che il browser non sa riprodurre (AVI dei dispositivi, WMV, MPG…, o un formato che questo browser non
+     legge): la pagina prepara una volta sola una versione per la visione (MP4 H.264, FFmpeg in WebAssembly da
+     /vendor/ffmpeg-core-0.12.10/) e la salva accanto all'originale; da lì in poi si apre subito su ogni dispositivo.
+     Succede subito dopo il caricamento o, per i video caricati prima, alla prima apertura. */
 (function (root) {
 'use strict';
-var VERSION = '20261221-media1';
+var VERSION = '20261221-media2';
 var THUMB_SIDE = 400;
 var MAX_BYTES = 4718592;      // 4,5 MB: sotto il limite di 5 MB dell'API
 var MAX_SOURCE = 62914560;    // 60 MB: file di partenza più grandi rifiutati prima di aprirli
@@ -27,6 +31,37 @@ var VIDEO_NAME = /\.(mp4|m4v|mov|qt|webm|mkv|avi|3gp|3g2|mts|m2ts|wmv|mpe?g|ogv)
 var BLOCKED_NAME = /\.(exe|msi|msp|bat|cmd|com|scr|pif|cpl|dll|sys|drv|ocx|vbs|vbe|js|jse|mjs|cjs|wsf|wsh|ws|ps1|psm1|psd1|sh|bash|zsh|csh|jar|apk|aab|ipa|app|dmg|pkg|deb|rpm|run|bin|html?|xhtml|shtml|mht|mhtml|svgz?|php|aspx?|jsp|cgi|pl|py|rb|hta|lnk|reg|msc|gadget|url|webloc|desktop|scf|inf|chm|appx|msix|xbap|application)$/i;
 var BLOCKED_TYPE = /^(text\/html|application\/xhtml\+xml|image\/svg\+xml|application\/javascript|text\/javascript|application\/x-msdownload|application\/x-msdos-program|application\/x-sh|application\/x-executable|application\/java-archive|application\/vnd\.android\.package-archive)$/i;
 var KINDS = [['', 'Tutto'], ['image', 'Immagini'], ['video', 'Video'], ['file', 'File']];
+// Contenitori che nessun browser riproduce: si prepara subito la versione per la visione.
+var NO_BROWSER_VIDEO = /\.(avi|wmv|asf|mpe?g|mpe|m2v|mts|m2ts|vob|flv|f4v|divx|xvid|dv)$/i;
+var FFMPEG_DIR = '/vendor/ffmpeg-core-0.12.10/';
+// MP4 H.264 + AAC che ogni browser riproduce; lato lungo al massimo 1920 px, dimensioni pari.
+var CONVERT_ARGS = ['-map', '0:v:0', '-map', '0:a:0?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p',
+  '-vf', "scale='trunc(min(1920,iw)/2)*2':-2", '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-movflags', '+faststart'];
+// Lavoratore (Web Worker) che carica FFmpeg e converte; testo a sé perché gira fuori dalla pagina.
+var CONVERT_WORKER = [
+  'var logs = [];',
+  'self.onmessage = function (e) {',
+  '  var m = e.data || {}, stage = "load";',
+  '  if (m.type !== "convert") return;',
+  '  (async function () {',
+  '    importScripts(m.coreURL);',
+  '    var core = await self.createFFmpegCore({ mainScriptUrlOrBlob: m.coreURL + "#" + btoa(JSON.stringify({ wasmURL: m.wasmURL, workerURL: "" })) });',
+  '    stage = "exec";',
+  '    core.setLogger(function (x) { logs.push(String(x && x.message || "")); if (logs.length > 300) logs.splice(0, 100); });',
+  '    core.setProgress(function (x) { self.postMessage({ type: "progress", progress: x && x.progress }); });',
+  '    self.postMessage({ type: "loaded" });',
+  '    core.FS.writeFile("/in", new Uint8Array(m.data));',
+  '    m.data = null;',
+  '    core.exec.apply(core, ["-hide_banner", "-i", "/in"].concat(m.args, ["/out.mp4"]));',
+  '    if (core.ret !== 0) throw new Error("ffmpeg " + core.ret);',
+  '    var out = core.FS.readFile("/out.mp4");',
+  '    if (!out || !out.length) throw new Error("uscita vuota");',
+  '    self.postMessage({ type: "done", data: out.buffer }, [out.buffer]);',
+  '  })().catch(function (err) {',
+  '    self.postMessage({ type: "error", stage: stage, message: String(err && err.message || err), logs: logs.slice(-30) });',
+  '  });',
+  '};'
+].join('\n');
 
 function text(v) { return String(v == null ? '' : v); }
 function esc(v) {
@@ -49,6 +84,8 @@ function kindOf(f) {
   return 'file';
 }
 function isBlocked(f) { return BLOCKED_NAME.test(text(f && f.name)) || BLOCKED_TYPE.test(text(f && f.type)); }
+// Video che serve convertire per vederlo (nessun browser lo riproduce così com'è).
+function needsPlayCopy(name) { return NO_BROWSER_VIDEO.test(text(name)); }
 function fileExt(name) { var m = /\.([A-Za-z0-9]{1,8})$/.exec(text(name)); return m ? m[1].toLowerCase() : ''; }
 // Sigla per la casella di un file: PDF, DOCX, XLSX…
 function extLabel(it) {
@@ -152,7 +189,8 @@ var helpers = { VERSION: VERSION, fitSize: fitSize, cleanNote: cleanNote, isImag
   dayLabel: dayLabel, groupByDay: groupByDay, sortItems: sortItems, mergeItems: mergeItems, sizeLabel: sizeLabel,
   downloadName: downloadName, apiError: apiError, esc: esc, kindOf: kindOf, isBlocked: isBlocked, fileExt: fileExt,
   extLabel: extLabel, opensInBrowser: opensInBrowser, durationLabel: durationLabel, countsLabel: countsLabel,
-  mediaError: mediaError, storageError: storageError, MEDIA_MAX: MEDIA_MAX };
+  mediaError: mediaError, storageError: storageError, MEDIA_MAX: MEDIA_MAX, needsPlayCopy: needsPlayCopy,
+  CONVERT_ARGS: CONVERT_ARGS, CONVERT_WORKER: CONVERT_WORKER, FFMPEG_DIR: FFMPEG_DIR };
 if (typeof module !== 'undefined' && module.exports) module.exports = helpers;
 if (!root || !root.document || root.OPTYKER_CLIENT_IMAGES) return;
 
@@ -160,7 +198,7 @@ var doc = root.document;
 var S = {
   cid: '', user: '', host: null,
   items: [], total: 0, loaded: false, loading: false, error: '', loadSeq: 0, filter: '', counts: {},
-  thumbs: {}, full: [], fullPending: {}, links: {}, linkPending: {}, progressTimer: 0,
+  thumbs: {}, full: [], fullPending: {}, links: {}, linkPending: {}, progressTimer: 0, playBlobs: {},
   uploads: [], uploading: false, upSeq: 0, clearTimer: 0,
   viewer: null, inputs: null, drag: 0
 };
@@ -216,14 +254,14 @@ function mediaApi(action, payload, ms) {
   }).then(function (d) { clearTimeout(timer); return d; }, function (e) { clearTimeout(timer); throw e; });
 }
 // Invio diretto all'archivio con l'indirizzo firmato (come uploadToSignedUrl di supabase-js), con l'avanzamento.
-function putFile(url, file, name, onProgress) {
+function putFile(url, file, name, onProgress, upsert) {
   return new Promise(function (resolve, reject) {
     var c = cloud(), xhr = new XMLHttpRequest(), fd = new FormData();
     fd.append('cacheControl', '3600');
     fd.append('', file, name || 'file');
     xhr.open('PUT', url);
     if (c.key) xhr.setRequestHeader('apikey', c.key);
-    xhr.setRequestHeader('x-upsert', 'false');
+    xhr.setRequestHeader('x-upsert', upsert ? 'true' : 'false');
     xhr.timeout = 30 * 60 * 1000;
     if (xhr.upload) xhr.upload.onprogress = function (e) { if (e.lengthComputable && e.total) onProgress(e.loaded / e.total); };
     xhr.onload = function () { if (xhr.status >= 200 && xhr.status < 300) { onProgress(1); resolve(); } else reject(new Error(storageError(xhr.status, xhr.responseText))); };
@@ -273,13 +311,99 @@ function mediaLink(it) {
   if (S.linkPending[id]) return S.linkPending[id];
   var p = mediaApi('open', { client_id: cid, id: id }, 30000).then(function (d) {
     if (cid !== S.cid) throw new Error('Il cliente è cambiato.');
-    S.links[id] = { url: text(d && d.url), download_url: text(d && d.download_url), at: Date.now() };
+    S.links[id] = { url: text(d && d.url), download_url: text(d && d.download_url), play_url: text(d && d.play_url), at: Date.now() };
     return S.links[id];
   });
   S.linkPending[id] = p;
   var done = function () { if (S.linkPending[id] === p) delete S.linkPending[id]; };
   p.then(done, done);
   return p;
+}
+
+/* ---------- Versione per la visione dei video ---------- */
+// Byte di un file come Blob, con l'avanzamento (convertitore e video dall'archivio).
+function fetchBlob(url, type, onProgress, what) {
+  return fetch(url).then(function (r) {
+    if (!r.ok) throw new Error(what + ' non raggiungibile (' + r.status + '): riprova.');
+    var total = +r.headers.get('content-length') || 0;
+    if (!total || !r.body || !r.body.getReader) return r.blob().then(function (b) { return new Blob([b], { type: type }); });
+    var reader = r.body.getReader(), chunks = [], got = 0;
+    var next = function () {
+      return reader.read().then(function (x) {
+        if (x.done) return new Blob(chunks, { type: type });
+        chunks.push(x.value); got += x.value.length; onProgress(Math.min(1, got / total));
+        return next();
+      });
+    };
+    return next();
+  }, function () { throw new Error('Connessione non riuscita: controlla Internet e riprova.'); });
+}
+// FFmpeg (stessa origine) come indirizzi blob: il lavoratore li carica senza altre richieste di rete.
+function loadTools(onProgress) {
+  var base = FFMPEG_DIR, js = 0, wasm = 0;
+  var tell = function () { onProgress(js * 0.01 + wasm * 0.99); };
+  return Promise.all([
+    fetchBlob(base + 'ffmpeg-core.js', 'text/javascript', function (p) { js = p; tell(); }, 'Convertitore video'),
+    fetchBlob(base + 'ffmpeg-core.wasm', 'application/wasm', function (p) { wasm = p; tell(); }, 'Convertitore video')
+  ]).then(function (b) { return { js: URL.createObjectURL(b[0]), wasm: URL.createObjectURL(b[1]) }; }, function (e) {
+    var x = new Error('Convertitore video non scaricato: controlla la connessione e riprova.'); x.cause = e; throw x;
+  });
+}
+// Converte in MP4 (H.264) nel browser; { promise, cancel }. data: ArrayBuffer (ceduto al lavoratore).
+function convertVideo(data, tools, onProgress, onLoaded) {
+  var worker = null, url = '', settle = null;
+  var promise = new Promise(function (resolve, reject) {
+    settle = function (err, blob) {
+      if (!settle) return;
+      settle = null;
+      if (worker) worker.terminate();
+      worker = null;
+      if (url) URL.revokeObjectURL(url);
+      if (err) reject(err); else resolve(blob);
+    };
+    try {
+      url = URL.createObjectURL(new Blob([CONVERT_WORKER], { type: 'text/javascript' }));
+      worker = new Worker(url);
+    } catch (e) { settle(new Error('Questo browser non riesce a preparare il video.')); return; }
+    worker.onmessage = function (e) {
+      var m = e.data || {};
+      if (m.type === 'progress') { if (onProgress) onProgress(Math.max(0, Math.min(1, +m.progress || 0))); }
+      else if (m.type === 'loaded') { if (onLoaded) onLoaded(); }
+      else if (m.type === 'done') { if (settle) settle(null, new Blob([m.data], { type: 'video/mp4' })); }
+      else if (m.type === 'error' && settle) {
+        settle(new Error(m.stage === 'load' ? 'Convertitore video non avviato su questo dispositivo: aggiorna la pagina e riprova.'
+          : 'Questo video non si riesce a convertire per la visione: scaricalo con «Scarica».'));
+      }
+    };
+    worker.onerror = function () { if (settle) settle(new Error('Convertitore video non avviato: aggiorna la pagina e riprova.')); };
+    worker.postMessage({ type: 'convert', coreURL: tools.js, wasmURL: tools.wasm, data: data, args: CONVERT_ARGS }, [data]);
+  });
+  return { promise: promise, cancel: function () { if (settle) { var e = new Error('Annullato.'); e.cancelled = true; settle(e); } } };
+}
+function finishPlay(cid, id, extra, tries) {
+  var payload = { client_id: cid, id: id };
+  Object.keys(extra || {}).forEach(function (k) { payload[k] = extra[k]; });
+  return mediaApi('finish_play', payload, 30000).then(null, function (e) {
+    if (e && e.retry && tries > 0) return wait(1500).then(function () { return finishPlay(cid, id, extra, tries - 1); });
+    throw e;
+  });
+}
+// Salva la versione per la visione accanto all'originale; completa durata, dimensioni e miniatura se mancano.
+function savePlay(cid, id, mp4, onProgress) {
+  var info = {};
+  return videoInfo(mp4).then(function (x) {
+    info = x || {};
+    return info.thumbBlob ? toBase64(info.thumbBlob) : '';
+  }).then(function (thumb) {
+    info.thumb = thumb;
+    return mediaApi('prepare_play', { client_id: cid, id: id }, 30000);
+  }).then(function (d) {
+    if (!d || !d.upload_url) throw new Error('Risposta del server non valida: riprova.');
+    return putFile(d.upload_url, mp4, 'visione.mp4', onProgress || function () {}, true);
+  }).then(function () {
+    return finishPlay(cid, id, { duration: info.duration || null, width: info.width || null, height: info.height || null,
+      thumb_base64: info.thumb || null }, 2);
+  });
 }
 
 /* ---------- Byte, miniature e immagini intere ---------- */
@@ -337,7 +461,8 @@ function fullImage(it) {
 function forget() {
   Object.keys(S.thumbs).forEach(function (k) { if (S.thumbs[k]) URL.revokeObjectURL(S.thumbs[k]); });
   S.full.forEach(function (e) { URL.revokeObjectURL(e.url); });
-  S.thumbs = {}; S.full = []; S.fullPending = {}; S.links = {}; S.linkPending = {};
+  Object.keys(S.playBlobs).forEach(function (k) { URL.revokeObjectURL(S.playBlobs[k]); });
+  S.thumbs = {}; S.full = []; S.fullPending = {}; S.links = {}; S.linkPending = {}; S.playBlobs = {};
 }
 function reset(cid) {
   closeViewer();
@@ -454,15 +579,89 @@ function pump() {
   for (var i = 0; i < S.uploads.length; i++) if (S.uploads[i].state === 'waiting') { u = S.uploads[i]; break; }
   if (!u) { scheduleClear(); render(); return; }
   S.uploading = true; u.state = 'working'; u.phase = ''; u.progress = 0; render();
-  (u.kind === 'image' ? uploadImage(u) : uploadMedia(u)).then(function (res) {
-    u.state = 'done'; u.file = null;
+  (u.kind === 'image' ? uploadImage(u) : u.kind === 'convert' ? convertJob(u) : uploadMedia(u)).then(function (res) {
+    var file = u.file;
+    u.state = 'done'; u.file = null; u.mp4 = null;
+    if (u.kind === 'convert') { applyPlay(u.cid, res.item); return; }
     added(res.item, res.prepared);
+    // AVI, WMV, MPG…: subito la versione per la visione, così si apre su ogni dispositivo.
+    if (res.convert && file) queueConvert({ cid: u.cid, itemId: res.item.id, name: u.name, file: file });
   }, function (e) {
     u.state = 'error'; u.error = text(e && e.message) || 'Caricamento non riuscito.';
     if (e && e.final) u.file = null; // riprovare non serve
   }).then(function () {
     S.uploading = false; pump();
+    if (S.viewer) renderViewer();
   });
+}
+// Versione per la visione di un video già nella galleria: dal file appena caricato o dall'archivio.
+function queueConvert(o) {
+  for (var i = 0; i < S.uploads.length; i++) {
+    var x = S.uploads[i];
+    if (x.kind === 'convert' && x.itemId === o.itemId && x.state !== 'done') {
+      if (x.state === 'error') { x.state = 'waiting'; x.error = ''; if (o.file) x.file = o.file; if (o.url) x.url = o.url; render(); pump(); }
+      return x;
+    }
+  }
+  if (S.clearTimer) { clearTimeout(S.clearTimer); S.clearTimer = 0; }
+  var u = { id: ++S.upSeq, cid: o.cid, kind: 'convert', itemId: o.itemId, name: text(o.name) || 'Video', file: o.file || null,
+    url: o.url || '', mp4: null, state: 'waiting', error: '', phase: '', progress: 0 };
+  S.uploads.push(u);
+  render();
+  pump();
+  return u;
+}
+function convertFor(id) {
+  for (var i = S.uploads.length - 1; i >= 0; i--) if (S.uploads[i].kind === 'convert' && S.uploads[i].itemId === id) return S.uploads[i];
+  return null;
+}
+function convertJob(u) {
+  var cid = u.cid, id = u.itemId;
+  var tools = null, data = null;
+  var steps = u.mp4 ? Promise.resolve() : (u.file ? Promise.resolve(u.file)
+    : u.url ? (u.phase = 'fetch', u.progress = 0, render(), fetchBlob(u.url, 'application/octet-stream', function (p) { u.progress = p; progressSoon(); }, 'Video'))
+    : Promise.reject(final('Video da preparare non disponibile: riapri il video.'))).then(function (src) {
+      return src.arrayBuffer();
+    }).then(function (buf) {
+      data = buf;
+      u.phase = 'tools'; u.progress = 0; render();
+      return loadTools(function (p) { u.progress = p; progressSoon(); });
+    }).then(function (t) {
+      tools = t;
+      u.phase = 'load'; u.progress = 0; render();
+      var job = convertVideo(data, tools, function (p) { u.phase = 'convert'; u.progress = p; progressSoon(); }, function () { u.phase = 'convert'; render(); });
+      data = null;
+      u.cancel = job.cancel;
+      return job.promise;
+    });
+  var free = function () { if (tools) { URL.revokeObjectURL(tools.js); URL.revokeObjectURL(tools.wasm); tools = null; } };
+  return steps.then(function (mp4) { free(); return mp4 || u.mp4; }, function (e) { free(); throw e; }).then(function (mp4) {
+    u.cancel = null; u.mp4 = mp4; u.file = null; u.url = '';
+    // Si vede subito qui; intanto si salva per gli altri dispositivi.
+    if (cid === S.cid && !S.playBlobs[id]) S.playBlobs[id] = URL.createObjectURL(mp4);
+    if (S.viewer && S.viewer.id === id) { S.viewer.broken = false; renderViewer(); }
+    u.phase = 'save'; u.progress = 0; render();
+    return savePlay(cid, id, mp4, function (p) { u.progress = p; progressSoon(); });
+  }).then(function (item) {
+    return { item: item };
+  }, function (e) {
+    u.cancel = null;
+    if (u.mp4) throw new Error('Pronto da vedere qui, ma non salvato per gli altri dispositivi: ' + text(e && e.message));
+    throw e;
+  });
+}
+// La versione per la visione è salvata: la voce la usa (anteprima e durata comprese).
+function applyPlay(cid, item) {
+  if (!item || !item.id || cid !== S.cid) return;
+  var it = findItem(item.id);
+  if (it) {
+    it.play_ready = true;
+    ['duration_seconds', 'width', 'height'].forEach(function (k) { if (item[k] != null && it[k] == null) it[k] = item[k]; });
+    if (item.thumb_base64 && !S.thumbs[it.id]) { it.thumb_base64 = item.thumb_base64; thumbUrl(it); }
+  }
+  // Gli indirizzi già firmati restano validi (originale e «Scarica»); qui si vede la copia preparata, altrove quella salvata.
+  render();
+  if (S.viewer && S.viewer.id === item.id) renderViewer();
 }
 function final(message) { var e = new Error(message); e.final = true; return e; }
 // Immagine: ridotta nella pagina e salvata nel database; se il browser non la sa leggere (HEIC sul PC) va
@@ -499,7 +698,7 @@ function uploadMedia(u) {
     u.phase = 'finish'; render();
     return finishMedia(cid, created.id, 2);
   }).then(function (item) {
-    return { item: item, prepared: { thumbBlob: info.thumbBlob || null } };
+    return { item: item, prepared: { thumbBlob: info.thumbBlob || null }, convert: u.kind === 'video' && needsPlayCopy(u.name) };
   }, function (e) {
     if (created && created.id) mediaApi('abort', { client_id: cid, id: created.id }, 30000).then(null, function () {});
     throw e;
@@ -518,18 +717,34 @@ function progressSoon() {
     S.progressTimer = 0;
     if (!S.host || !S.host.isConnected) return;
     S.uploads.forEach(function (u) {
+      if (u.state !== 'working') return;
       var row = S.host.querySelector('[data-ci-up="' + u.id + '"]');
-      if (!row || u.state !== 'working') return;
-      var st = row.querySelector('.ciUpState'), bar = row.querySelector('.ciUpBar i');
-      if (st) st.textContent = upState(u);
-      if (bar) bar.style.width = Math.round((u.progress || 0) * 100) + '%';
+      if (row) {
+        var st = row.querySelector('.ciUpState'), bar = row.querySelector('.ciUpBar i');
+        if (st) st.textContent = upState(u);
+        if (bar) bar.style.width = Math.round((u.progress || 0) * 100) + '%';
+      }
+      var vc = u.kind === 'convert' && S.viewer && S.viewer.id === u.itemId ? S.viewer.el.querySelector('.ciVConvert') : null;
+      if (vc) {
+        var b = vc.querySelector('b'), i = vc.querySelector('.ciUpBar i');
+        if (b) b.textContent = upState(u);
+        if (i) i.style.width = Math.round((u.progress || 0) * 100) + '%';
+      }
     });
   }, 200);
 }
 function upState(u) {
   if (u.state === 'error') return u.error;
-  if (u.state === 'done') return 'Caricato';
-  if (u.state === 'waiting') return 'In attesa';
+  if (u.state === 'done') return u.kind === 'convert' ? 'Pronto da vedere' : 'Caricato';
+  if (u.state === 'waiting') return u.kind === 'convert' ? 'In attesa della preparazione per la visione' : 'In attesa';
+  if (u.kind === 'convert') {
+    var pct = Math.round((u.progress || 0) * 100) + '%';
+    if (u.phase === 'fetch') return 'Lettura del video ' + pct;
+    if (u.phase === 'tools') return 'Scaricamento del convertitore ' + pct;
+    if (u.phase === 'convert') return 'Preparazione per la visione ' + pct;
+    if (u.phase === 'save') return 'Salvataggio per gli altri dispositivi ' + pct;
+    return 'Avvio della preparazione per la visione…';
+  }
   if (u.kind === 'image') return 'Riduzione e invio…';
   if (u.phase === 'send') return 'Invio ' + Math.round((u.progress || 0) * 100) + '%';
   if (u.phase === 'finish') return 'Verifica…';
@@ -558,7 +773,7 @@ function scheduleClear() {
   }, 5000);
 }
 function retry(id) {
-  S.uploads.forEach(function (u) { if (u.id === id && u.state === 'error' && u.file) { u.state = 'waiting'; u.error = ''; } });
+  S.uploads.forEach(function (u) { if (u.id === id && u.state === 'error' && (u.file || u.url || u.mp4)) { u.state = 'waiting'; u.error = ''; } });
   render(); pump();
 }
 function clearUploads() {
@@ -634,16 +849,22 @@ function uploadsHTML() {
   if (!mine.length) return '';
   var count = function (st) { return mine.filter(function (u) { return u.state === st; }).length; };
   var active = count('waiting') + count('working'), done = count('done'), failed = count('error');
-  var title = active ? 'Caricamento ' + Math.min(mine.length, done + failed + 1) + ' di ' + mine.length + '…'
+  var ups = mine.filter(function (u) { return u.kind !== 'convert'; });
+  var upsActive = ups.filter(function (u) { return u.state === 'waiting' || u.state === 'working'; }).length;
+  var upsDone = ups.filter(function (u) { return u.state === 'done'; }).length, upsFailed = ups.filter(function (u) { return u.state === 'error'; }).length;
+  var ready = mine.filter(function (u) { return u.kind === 'convert' && u.state === 'done'; }).length;
+  var title = upsActive ? 'Caricamento ' + Math.min(ups.length, upsDone + upsFailed + 1) + ' di ' + ups.length + '…'
+    : active ? 'Preparazione del video per la visione…'
     : failed ? (done ? done + (done === 1 ? ' caricato, ' : ' caricati, ') : '') + failed + (failed === 1 ? ' non caricato' : ' non caricati')
-    : (done === 1 ? 'File caricato' : done + ' file caricati');
+    : [upsDone ? (upsDone === 1 ? 'File caricato' : upsDone + ' file caricati') : '',
+       ready ? (ready === 1 ? (upsDone ? 'video pronto da vedere' : 'Video pronto da vedere') : ready + ' video pronti da vedere') : ''].filter(Boolean).join(' · ');
   return '<section class="ciUploads' + (failed && !active ? ' ciUploadsError' : '') + '" aria-live="polite"><header><strong>' + esc(title) + '</strong>' +
     (active ? '' : btn('Chiudi', 'data-ci-clear-uploads')) + '</header><ul>' + mine.map(function (u) {
-      var bar = u.state === 'working' && u.kind !== 'image' && u.phase === 'send';
+      var bar = u.state === 'working' && u.kind !== 'image' && /^(send|fetch|convert|save)$/.test(u.phase);
       return '<li class="ciUp ciUp-' + u.state + '" data-ci-up="' + u.id + '"><span class="ciUpName">' + esc(u.name) + '</span>' +
         (bar ? '<span class="ciUpBar" aria-hidden="true"><i style="width:' + Math.round((u.progress || 0) * 100) + '%"></i></span>' : '') +
         '<span class="ciUpState">' + esc(upState(u)) + '</span>' +
-        (u.state === 'error' && u.file ? btn('Riprova', 'data-ci-retry="' + u.id + '"') : '') + '</li>';
+        (u.state === 'error' && (u.file || u.url || u.mp4) ? btn('Riprova', 'data-ci-retry="' + u.id + '"') : '') + '</li>';
     }).join('') + '</ul></section>';
 }
 function galleryHTML() {
@@ -744,12 +965,37 @@ function imageStage(v, it) {
     (v.broken ? '<p class="ciVError" role="alert">Questo browser non riesce a mostrare l’immagine: scaricala con «Scarica».</p>' : '') +
     (!full && !v.error ? '<p class="ciVLoading" role="status">Caricamento dell’immagine…</p>' : '');
 }
+function videoTag(it, src, poster) {
+  return '<video class="ciVVideo" data-ci-for="' + esc(it.id) + '" controls playsinline preload="metadata" src="' + esc(src) + '"' +
+    (poster ? ' poster="' + esc(poster) + '"' : '') + '></video>';
+}
+function convertBox(job) {
+  return '<div class="ciVConvert" role="status"><b>' + esc(job ? upState(job) : 'Avvio della preparazione per la visione…') + '</b>' +
+    '<span class="ciUpBar" aria-hidden="true"><i style="width:' + Math.round(((job && job.progress) || 0) * 100) + '%"></i></span>' +
+    '<small>Questo formato non si vede nel browser così com’è: Optyker ne prepara una copia da vedere, una volta sola. ' +
+    'Poi il video si apre subito, anche dagli altri dispositivi; l’originale resta com’è.</small></div>';
+}
+// Video: copia preparata qui o salvata (MP4) se c'è; altrimenti l'originale, o la preparazione della copia per i
+// formati che il browser non riproduce.
 function videoStage(v, it) {
-  var link = freshLink(it.id), poster = thumbUrl(it);
-  if (link && !v.broken) return '<video class="ciVVideo" data-ci-for="' + esc(it.id) + '" controls playsinline preload="metadata" src="' + esc(link.url) + '"' + (poster ? ' poster="' + esc(poster) + '"' : '') + '></video>';
-  return (poster ? '<img class="ciVImg ciVBlur" src="' + esc(poster) + '" alt="">' : '') +
-    (v.broken ? '<p class="ciVError" role="alert">Questo browser non riesce a riprodurre il video: scaricalo con «Scarica».</p>'
-      : !v.error ? '<p class="ciVLoading" role="status">Caricamento del video…</p>' : '');
+  var link = freshLink(it.id), poster = thumbUrl(it), local = S.playBlobs[it.id], job = convertFor(it.id);
+  var cover = poster ? '<img class="ciVImg ciVBlur" src="' + esc(poster) + '" alt="">' : '';
+  if (v.dead) return cover + '<p class="ciVError" role="alert">Questo browser non riesce a riprodurre il video: scaricalo con «Scarica».</p>';
+  if (local) return videoTag(it, local, poster);
+  if (link && link.play_url) return videoTag(it, link.play_url, poster);
+  var active = job && (job.state === 'waiting' || job.state === 'working'), failed = job && job.state === 'error';
+  if (active || (link && !failed && (v.broken || needsPlayCopy(it.file_name)))) return cover + convertBox(active ? job : null);
+  if (failed) return cover + '<p class="ciVError" role="alert">' + esc(job.error) + ((job.file || job.url || job.mp4) ? ' ' + btn('Riprova', 'data-ci-convert-retry') : '') + '</p>';
+  if (link) return videoTag(it, link.url, poster);
+  return cover + (!v.error ? '<p class="ciVLoading" role="status">Caricamento del video…</p>' : '');
+}
+// Prepara la copia da vedere se il formato non si riproduce nel browser (o se l'originale non è partito).
+function startConvert(it) {
+  var l = it && freshLink(it.id);
+  if (!l || l.play_url || S.playBlobs[it.id] || !logged()) return;
+  var job = convertFor(it.id);
+  if (job && job.state !== 'done') return;
+  queueConvert({ cid: S.cid, itemId: it.id, name: it.file_name, url: l.url });
 }
 function fileStage(v, it) {
   var link = freshLink(it.id), who = clientLabel();
@@ -809,14 +1055,31 @@ function renderViewer(focusSel) {
   if (q('[data-ci-next]')) q('[data-ci-next]').onclick = function () { step(1); };
   if (q('[data-ci-delete]')) q('[data-ci-delete]').onclick = removeCurrent;
   if (q('[data-ci-reload]')) q('[data-ci-reload]').onclick = function () { v.error = ''; delete S.links[v.id]; renderViewer(); showFull(); };
+  if (q('[data-ci-convert-retry]')) q('[data-ci-convert-retry]').onclick = function () { var j = convertFor(v.id); if (j) retry(j.id); renderViewer('[data-ci-close]'); };
   var video = fresh;
-  if (video) video.addEventListener('error', function () {
-    if (S.viewer !== v || !video.isConnected) return;
-    var l = S.links[v.id];
-    // Indirizzo scaduto (pagina aperta a lungo): uno nuovo; altrimenti il formato non è leggibile qui.
-    if (l && !l.retried) { delete S.links[v.id]; mediaLink(findItem(v.id)).then(function (n) { n.retried = true; renderViewer(); }, function () { v.broken = true; renderViewer(); }); return; }
-    v.broken = true; renderViewer();
-  });
+  if (video) {
+    var vid = v.id, src = video.getAttribute('src') || '', lk = S.links[vid];
+    var copy = src === S.playBlobs[vid] || !!(lk && lk.play_url && src === lk.play_url);
+    // Il formato non si riproduce qui: copia da vedere; se nemmeno la copia parte, resta «Scarica».
+    var unplayable = function () {
+      if (S.viewer !== v || v.id !== vid || !video.isConnected) return;
+      if (copy) { v.dead = true; renderViewer(); return; }
+      v.broken = true; startConvert(findItem(vid)); renderViewer();
+    };
+    video.addEventListener('error', function () {
+      if (S.viewer !== v || v.id !== vid || !video.isConnected) return;
+      var l = S.links[vid];
+      // Indirizzo scaduto (pagina aperta a lungo): uno nuovo, una volta sola.
+      if (!copy && l && !l.retried) {
+        delete S.links[vid];
+        mediaLink(findItem(vid)).then(function (n) { n.retried = true; renderViewer(); }, unplayable);
+        return;
+      }
+      unplayable();
+    });
+    // Letto ma senza immagini (es. HEVC su un PC che non lo decodifica): serve la copia da vedere.
+    video.addEventListener('loadedmetadata', function () { if (!video.videoWidth && !video.videoHeight) unplayable(); });
+  }
   if (q('[data-ci-note]')) q('[data-ci-note]').onclick = function () { v.editing = true; v.message = ''; renderViewer('[data-ci-note-input]'); };
   if (q('[data-ci-note-cancel]')) q('[data-ci-note-cancel]').onclick = function () { v.editing = false; v.message = ''; renderViewer('[data-ci-note]'); };
   if (q('[data-ci-note-save]')) q('[data-ci-note-save]').onclick = saveNote;
@@ -848,10 +1111,11 @@ function showFull() {
   var v = S.viewer, it = v && findItem(v.id);
   if (!it) return;
   if ((it.kind || 'image') !== 'image') {
-    if (freshLink(it.id)) return;
+    if (freshLink(it.id)) { if (it.kind === 'video' && needsPlayCopy(it.file_name)) { startConvert(it); renderViewer(); } return; }
     mediaLink(it).then(function () {
       if (!S.viewer || S.viewer.id !== it.id) return;
       S.viewer.error = '';
+      if (it.kind === 'video' && needsPlayCopy(it.file_name)) startConvert(it);
       renderViewer(S.viewer.el.contains(doc.activeElement) ? '' : '[data-ci-close]');
     }, function (e) {
       if (!S.viewer || S.viewer.id !== it.id) return;
@@ -893,7 +1157,7 @@ function openViewer(id) {
     doc.addEventListener('keydown', onViewerKey, true);
   }
   var v = S.viewer;
-  v.id = id; v.editing = false; v.zoom = false; v.error = ''; v.message = ''; v.busy = false; v.broken = false;
+  v.id = id; v.editing = false; v.zoom = false; v.error = ''; v.message = ''; v.busy = false; v.broken = false; v.dead = false;
   renderViewer('[data-ci-close]');
   showFull();
 }
@@ -914,7 +1178,7 @@ function step(d) {
   // Oltre le immagini già caricate: si carica la pagina successiva e si prosegue.
   if (i >= S.items.length && S.items.length < S.total) { if (!S.loading) { v.more = true; load(true); } return; }
   if (i < 0 || i >= S.items.length) return;
-  v.id = S.items[i].id; v.editing = false; v.zoom = false; v.error = ''; v.message = ''; v.broken = false;
+  v.id = S.items[i].id; v.editing = false; v.zoom = false; v.error = ''; v.message = ''; v.broken = false; v.dead = false;
   renderViewer(d > 0 ? '[data-ci-next]' : '[data-ci-prev]');
   if (S.viewer && !S.viewer.el.contains(doc.activeElement)) { var c = S.viewer.el.querySelector('[data-ci-close]'); if (c) c.focus(); }
   showFull();
@@ -980,7 +1244,7 @@ function removeCurrent() {
     for (var k = 0; k < S.full.length; k++) if (S.full[k].id === id) { URL.revokeObjectURL(S.full.splice(k, 1)[0].url); break; }
     if (S.viewer && S.viewer.id === id) {
       var next = S.items[Math.min(Math.max(i, 0), S.items.length - 1)];
-      if (next) { S.viewer.busy = false; S.viewer.id = next.id; S.viewer.zoom = false; S.viewer.broken = false; renderViewer('[data-ci-close]'); showFull(); }
+      if (next) { S.viewer.busy = false; S.viewer.id = next.id; S.viewer.zoom = false; S.viewer.broken = false; S.viewer.dead = false; renderViewer('[data-ci-close]'); showFull(); }
       else closeViewer();
     }
     render();
@@ -1079,6 +1343,12 @@ var CSS = [
   '.ciVFile .ciVFileInfo{font-size:12px;color:rgba(255,255,255,.7)}',
   '.ciVFileActions{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;justify-content:center}',
   '.ciViewer .ciVLoading.ciVInline{position:static;transform:none}',
+  '.ciVConvert{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:10px;width:min(460px,86%);padding:22px 24px;border-radius:16px;background:rgba(20,12,18,.86);text-align:center}',
+  '.ciVConvert b{font-size:15px;line-height:1.4}',
+  '.ciVConvert small{font-size:12px;line-height:1.55;color:rgba(255,255,255,.72)}',
+  '.ciVConvert .ciUpBar{display:block;width:100%;height:6px;border-radius:999px;background:rgba(255,255,255,.18);overflow:hidden}',
+  '.ciVConvert .ciUpBar i{display:block;height:100%;width:0;background:#e0485f;transition:width .2s ease}',
+  '.ciVStage .ciVError .ciBtn{margin-left:8px}',
   '.ciViewer .ciVNav{position:absolute;top:50%;transform:translateY(-50%);width:50px;height:66px;min-height:0;font-size:30px;line-height:1;padding:0;z-index:1}',
   '.ciViewer .ciZoom .ciVNav{position:fixed}',
   '.ciViewer .ciVPrev{left:10px}.ciViewer .ciVNext{right:10px}',

@@ -141,3 +141,50 @@ test('abort: voce e file tolti', async () => {
   const none = await call({...creds, action: 'abort', payload: {client_id: CID, id: ID}}, {abort: {ok: true, data: {storage_path: null}}});
   assert.equal(none.storage.length, 0);
 });
+
+test('open di un video con la versione per la visione: anche il suo indirizzo', async () => {
+  const PLAY = CID + '/' + ID + '.play.mp4';
+  const r = await call({...creds, action: 'open', payload: {client_id: CID, id: ID}},
+    {open: {ok: true, data: {storage_path: CID + '/' + ID + '.avi', file_name: 'Lampada.avi', mime_type: 'video/avi', kind: 'video', play_path: PLAY}}});
+  const d = r.data.data;
+  assert.match(d.play_url, new RegExp('/storage/v1/object/sign/optyker-client-media/' + PLAY + '\\?token=OPEN-TOKEN-\\d+$'));
+  assert.ok(!/download=/.test(d.play_url));
+  assert.match(d.download_url, /download=Lampada\.avi$/);
+  assert.equal(r.storage.filter((c) => c.path.startsWith('/storage/v1/object/sign/')).length, 3);
+  const none = await call({...creds, action: 'open', payload: {client_id: CID, id: ID}},
+    {open: {ok: true, data: {storage_path: PATH, file_name: 'clip.mov', mime_type: 'video/quicktime', kind: 'video', play_path: null}}});
+  assert.equal(none.data.data.play_url, null);
+  assert.equal(none.storage.length, 2);
+});
+
+test('prepare_play: indirizzo firmato che può sostituire un tentativo interrotto', async () => {
+  const PLAY = CID + '/' + ID + '.play.mp4';
+  const r = await call({...creds, action: 'prepare_play', payload: {client_id: CID, id: ID}},
+    {prepare_play: (b) => { assert.deepEqual(b.p_payload, {client_id: CID, id: ID}); return {ok: true, data: {play_path: PLAY}}; }});
+  assert.equal(r.data.ok, true);
+  assert.equal(r.data.data.play_path, PLAY);
+  assert.equal(r.data.data.upload_url, U + '/storage/v1/object/upload/sign/optyker-client-media/' + PLAY + '?token=UPLOAD-TOKEN');
+  const sign = r.storage.find((c) => c.path.startsWith('/storage/v1/object/upload/sign/'));
+  assert.equal(sign.headers['x-upsert'], 'true');
+  const first = await call({...creds, action: 'prepare', payload: {client_id: CID, kind: 'video', file_name: 'a.mov', size_bytes: 10}},
+    {prepare: {ok: true, data: {item: {id: ID}, storage_path: PATH, stale_paths: []}}});
+  assert.equal(first.storage.find((c) => c.path.startsWith('/storage/v1/object/upload/sign/')).headers['x-upsert'], undefined,
+    'gli originali non si sovrascrivono');
+  const denied = await call({...creds, action: 'prepare_play', payload: {client_id: CID, id: ID}}, {prepare_play: {ok: false, error: 'Video non trovato per questo cliente.'}});
+  assert.deepEqual(denied.data, {ok: false, retry: false, error: 'Video non trovato per questo cliente.'});
+  assert.equal(denied.storage.length, 0);
+});
+
+test('finish_play: risposta del database; versione non valida tolta dall\'archivio', async () => {
+  const PLAY = CID + '/' + ID + '.play.mp4';
+  const ok = await call({...creds, action: 'finish_play', payload: {client_id: CID, id: ID, duration: 15}},
+    {finish_play: {ok: true, data: {id: ID, kind: 'video', play_ready: true}}});
+  assert.deepEqual(ok.data, {ok: true, data: {id: ID, kind: 'video', play_ready: true}});
+  assert.equal(ok.storage.length, 0);
+  const wait = await call({...creds, action: 'finish_play', payload: {client_id: CID, id: ID}},
+    {finish_play: {ok: false, retry: true, error: 'La versione per la visione non è ancora arrivata nell\'archivio: riprova.'}});
+  assert.equal(wait.data.retry, true);
+  const bad = await call({...creds, action: 'finish_play', payload: {client_id: CID, id: ID}},
+    {finish_play: {ok: false, delete_path: PLAY, error: 'Versione per la visione non valida.'}});
+  assert.deepEqual(bad.storage.map((c) => c.method + ' ' + c.path), ['DELETE /storage/v1/object/optyker-client-media/' + PLAY]);
+});
