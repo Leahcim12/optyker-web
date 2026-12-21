@@ -760,7 +760,17 @@ async function pickFiles(page, files) {
     const oldRow = api.rows.find((x) => x.id === old), playPut = api.seen.putPlay.at(-1);
     ok(oldRow.play_path === E + '/' + old + '.play.mp4' && playPut.upsert === 'true' && playPut.type === 'video/mp4' && playPut.multipart,
       'copia MP4 inviata all’archivio (sostituibile), accanto all’originale AVI');
-    if (ENGINE === 'chromium') ok(isMp4(api.objects[oldRow.play_path].body), 'la copia è un MP4 H.264');
+    // WebKit non mostra all'intercettazione i byte inviati: l'archivio simulato prende quelli della copia nella pagina.
+    if (api.objects[oldRow.play_path].webkitHidden && h264) {
+      const b64 = await page.evaluate(async () => {
+        const v = document.querySelector('.ciViewer .ciVVideo'), buf = new Uint8Array(await (await fetch(v.src)).arrayBuffer());
+        let out = '';
+        for (let i = 0; i < buf.length; i += 0x8000) out += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+        return btoa(out);
+      });
+      api.objects[oldRow.play_path].body = Buffer.from(b64, 'base64');
+    }
+    if (ENGINE === 'chromium' || h264) ok(isMp4(api.objects[oldRow.play_path].body), 'la copia è un MP4 H.264');
     ok(/[?&]download=Lampada%2009235394\.avi$/.test(await page.locator('.ciViewer a[data-ci-download]').getAttribute('href') || ''), '«Scarica» attivo anche dopo la conversione');
     ok(oldRow.storage_path.endsWith('.avi') && api.objects[oldRow.storage_path].body.equals(AVI), 'l’originale AVI resta com’è');
     if (h264) {
