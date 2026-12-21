@@ -1,0 +1,89 @@
+"""Clienti 20261221: sezione «Immagini» nella barra del cliente, con la galleria di immagini del cliente.
+
+La barra del raccoglitore (client-dossier.js) ha «Immagini» tra «Documenti» e «Chat»; la galleria è in
+client-images.js: caricamento di una o più foto (sull'iPad anche dalla fotocamera), trascinamento o Ctrl+V,
+foto ridotte nella pagina (lato lungo 2560 px, JPEG, senza EXIF) con la miniatura, immagine grande con frecce e
+scorrimento, nota, download ed eliminazione con copia di recupero. API optyker_client_images_api (migrazione
+supabase/migrations/20261221*_client_images.sql), con le credenziali dell'operatore.
+
+Il passo pubblica client-images.js con l'impronta del contenuto nel nome e lo carica nei tre accessi desktop.
+Si ferma se il raccoglitore della pagina non è quello con la sezione Immagini o se mancano gli elementi usati.
+
+Uso: python scripts/apply_client_images_20261221.py [cartella del sito, predefinita _site]
+"""
+from pathlib import Path
+import hashlib
+import json
+import os
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+SITE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / '_site'
+MARK = 'OPTYKER_CLIENT_IMAGES_20261221'
+SCRIPT_ID = 'optykerClientImagesJs'
+ENTRIES = ('index.html', 'gestionale-v2/index.html', 'gestionale-v3/index.html')
+# Elementi della pagina usati dalla galleria e dal raccoglitore: devono esserci una sola volta.
+CONTRACT = (
+    (r'<script\b[^>]*\bid="optykerClientDossierJs"[^>]*>', 'raccoglitore del cliente'),
+    (r'\bid="clientsPanel"', 'pannello Clienti'),
+    (r'\bid="clientEditView"', 'scheda del cliente'),
+    (r'\bid="clientWorkspaceHero"', 'intestazione del cliente'),
+    (r'\bid="clientWorkspaceName"', 'nome del cliente'),
+)
+DOSSIER_NEEDS = ("['immagini','Immagini']", 'OPTYKER_CLIENT_IMAGES', "page==='immagini'")
+
+
+def fail(message):
+    raise SystemExit('Galleria immagini: ' + message)
+
+
+def main():
+    raw = (ROOT / 'client-images.js').read_bytes()
+    if MARK.encode() not in raw:
+        fail('marcatore mancante in client-images.js')
+    version = re.search(rb"var VERSION = '([^']+)'", raw)
+    if not version:
+        fail('versione mancante in client-images.js')
+    digest = hashlib.sha256(raw).hexdigest()
+    name = 'client-images.' + digest[:12] + '.js'
+    (SITE / name).write_bytes(raw)
+    tag = '<script id="' + SCRIPT_ID + '" defer src="/' + name + '"></script>'
+    previous = re.compile(r'<script[^>]*id="' + SCRIPT_ID + r'"[^>]*></script>\n?')
+
+    for rel in ENTRIES:
+        path = SITE / rel
+        html = path.read_text(encoding='utf-8')
+        for pattern, label in CONTRACT:
+            found = len(re.findall(pattern, html))
+            if found != 1:
+                fail(label + ' presente ' + str(found) + ' volte in ' + rel)
+        tag_dossier = re.search(r'<script\b[^>]*\bid="optykerClientDossierJs"[^>]*>', html).group(0)
+        src = re.search(r'\bsrc="([^"]+)"', tag_dossier)
+        if not src:
+            fail('indirizzo del raccoglitore non trovato in ' + rel)
+        file_part = src.group(1).split('?')[0]
+        dossier = SITE / file_part.lstrip('/') if file_part.startswith('/') else path.parent / file_part
+        code = dossier.read_text(encoding='utf-8') if dossier.is_file() else ''
+        for needle in DOSSIER_NEEDS:
+            if needle not in code:
+                fail('il raccoglitore pubblicato (' + file_part + ') non ha la sezione Immagini: manca ' + needle)
+        html = previous.sub('', html)
+        if html.count('</head>') < 1:
+            fail('intestazione della pagina cambiata in ' + rel)
+        html = html.replace('</head>', tag + '\n</head>', 1)
+        if html.count('id="' + SCRIPT_ID + '"') != 1:
+            fail('galleria non caricata una sola volta in ' + rel)
+        path.write_text(html, encoding='utf-8')
+
+    (SITE / 'client-images-version.json').write_text(json.dumps({
+        'version': version.group(1).decode(),
+        'file': name,
+        'sha256': digest,
+        'commit': os.environ.get('VERCEL_GIT_COMMIT_SHA') or os.environ.get('GITHUB_SHA', ''),
+    }, indent=2) + '\n')
+    print('Galleria immagini del cliente nei tre accessi desktop (' + name + ')')
+
+
+if __name__ == '__main__':
+    main()
