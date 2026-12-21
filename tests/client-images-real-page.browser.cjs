@@ -48,7 +48,7 @@ const PNG_WIDE = png(3000, 2000, 160), PNG_TALL = png(900, 1350, 40), PNG_SMALL 
 
 /* ---------- API simulata: stesse regole di optyker_client_images_api ---------- */
 function fakeApi() {
-  const rows = [], seen = {list: 0, get: 0, upload: [], update: [], remove: [], other: []};
+  const rows = [], seen = {list: 0, get: 0, upload: [], update: [], remove: [], other: [], noBody: []};
   // Orari veri (oggi) per i caricamenti, giorni passati per le immagini già presenti.
   let clock = Date.now() - 3600000, past = Date.now(), n = 0, failNext = false;
   const tick = () => (clock = Math.max(clock + 1000, Date.now()));
@@ -188,6 +188,11 @@ async function pickFiles(page, files) {
         let b = {}; try { b = req.postDataJSON() || {}; } catch (e) { b = {}; }
         const m = url.pathname.match(/\/rest\/v1\/rpc\/([a-z_]+)$/);
         if (m && m[1] === 'optyker_client_images_api') {
+          if (!b.p_action) {
+            const raw = req.postDataBuffer();
+            try { b = raw ? JSON.parse(raw.toString('utf8')) : {}; } catch (e) { b = {}; }
+            api.seen.noBody.push({method: req.method(), bytes: raw ? raw.length : null, header: req.headers()['content-length'] || ''});
+          }
           const r = api.handle(b);
           return route.fulfill({status: r.status, headers: cors, contentType: 'application/json', body: JSON.stringify(r.body)});
         }
@@ -218,6 +223,17 @@ async function pickFiles(page, files) {
     await page.screenshot({path: path.join(SHOTS, ENGINE + '-' + name + '.png')});
   };
 
+  let current = null, currentApi = null;
+  const diagnose = async () => {
+    try {
+      const txt = current && !current.isClosed() ? await current.evaluate(() => ((document.querySelector('#cdImages') || document.querySelector('.ciViewer') || document.body).innerText || '').replace(/\s+/g, ' ').slice(0, 1500)) : '';
+      const s = currentApi ? currentApi.seen : {};
+      const info = {engine: ENGINE, page: txt, uploads: (s.upload || []).map((x) => ({name: x.payload.file_name, bytes: x.content.length})),
+        noBody: s.noBody, list: s.list, get: s.get, errors: errors.map((e) => e.split('\n')[0]).slice(-8)};
+      console.error('DIAGNOSI ' + JSON.stringify(info));
+      console.log('::error::' + ENGINE + ' ' + JSON.stringify(info).replace(/%/g, '%25').replace(/\r?\n/g, ' ').slice(0, 3000));
+    } catch (e) { console.error('Diagnosi non riuscita', e); }
+  };
   try {
     /* ---------- Computer (mouse e tastiera) ---------- */
     const lucia = await makeJpeg(browser, 1200, 900, 200, 'Lucia'), fondo = await makeJpeg(browser, 1600, 1200, 10, 'Fondo OS'),
@@ -226,6 +242,8 @@ async function pickFiles(page, files) {
     api.seed(B, 'Foto della cliente Lucia: solo sua', lucia);
     for (let i = 1; i <= 62; i++) api.seed(C, 'Archivio ' + i, lucia); // «Archivio 1» è la più recente
     const page = await newPage(api, {viewport: {width: 1440, height: 1000}});
+    current = page; currentApi = api;
+    page.on('console', (msg) => { if (msg.type() === 'error') errors.push('console: ' + msg.text()); });
     await login(page);
     await openClient(page, A, 'PROVA MARIO');
     const nav = (await page.locator('#clientDossier .cdNav button').allInnerTexts()).map(flat);
@@ -420,6 +438,7 @@ async function pickFiles(page, files) {
     padApi.seed(A, 'Fondo oculare OS', fondo);
     padApi.seed(A, '', topo);
     const pad = await newPage(padApi, {viewport: {width: 1180, height: 820}, hasTouch: true, isMobile: true, deviceScaleFactor: 2});
+    current = pad; currentApi = padApi;
     await login(pad);
     await openClient(pad, A, 'PROVA MARIO', true);
     await openImages(pad, true);
@@ -456,5 +475,8 @@ async function pickFiles(page, files) {
     const mine = errors.filter((e) => /client-images|client-dossier|OPTYKER_CLIENT_IMAGES|\bci[A-Z]/.test(e));
     assert.deepEqual(mine, []);
     console.log(JSON.stringify({ok: true, engine: ENGINE, passed: checks.length, checks, other_page_errors: errors.length}, null, 1));
+  } catch (e) {
+    await diagnose();
+    throw e;
   } finally { await browser.close(); }
 })().catch((e) => { console.error(e); process.exitCode = 1; });
