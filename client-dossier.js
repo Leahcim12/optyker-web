@@ -2,7 +2,7 @@
    write remains in the existing, authenticated sheet/editor workflow. */
 (function(root){
 'use strict';
-const VERSION='20261221-images1';
+const VERSION='20261221-media1';
 const text=v=>String(v==null?'':v);
 const esc=v=>text(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const kind=r=>text(r?.sheet_type||r?.data?.sheetType||r?.kind||'visit');
@@ -91,16 +91,16 @@ function render(){
  if(current!==cid()||user!==root.OPTYKER_CLOUD.username){current=cid();user=root.OPTYKER_CLOUD.username;page='schede';active='';selected='';filter='all';signature='';error='';returnContext=null;}
  $('clientsPanel').dataset.cdPage=page;
  const rows=allRows();if(page==='schede'&&active){const list=visibleRows(rows);if(!list.some(r=>text(r.id)===selected))selected=list[0]?text(list[0].id):'';}
- // Immagini: la galleria (client-images.js) vive da sé; le schede che cambiano non la ridisegnano.
+ // Galleria (immagini, video e file, client-images.js): vive da sé; le schede che cambiano non la ridisegnano.
  const sig=page==='immagini'?JSON.stringify([current,user,page,error,!!root.OPTYKER_CLIENT_IMAGES]):JSON.stringify([current,user,page,active,filter,selected,pending,error,rows?.map(r=>[r.id,r.updated_at,r.created_at,ref(r),category(r),stage(r),rowDate(r)?.getTime()])]);
  if(sig===signature)return;signature=sig;
- const nav=[['anagrafica','Anagrafica'],['schede','Schede cliente'],['ordini','Ordini'],['documenti','Documenti'],['immagini','Immagini'],['chat','Chat']];
+ const nav=[['anagrafica','Anagrafica'],['schede','Schede cliente'],['ordini','Ordini'],['documenti','Documenti'],['immagini','Galleria'],['chat','Chat']];
  let h='<nav class="cdNav" aria-label="Sezioni del cliente">'+nav.map(([k,t])=>button(esc(t),'data-cd-page="'+k+'" aria-current="'+(k===page?'page':'false')+'"',k===page?'active':'')).join('')+'</nav>';
  if(page==='immagini'){
   h+='<div id="cdImages" class="cdImages"></div>';box.innerHTML=h;bind();
   const host=box.querySelector('#cdImages'),gallery=root.OPTYKER_CLIENT_IMAGES;
   if(gallery&&typeof gallery.mount==='function')gallery.mount(host,current);
-  else host.innerHTML='<p class="cdError" role="alert">La galleria immagini non è ancora caricata: ricarica la pagina.</p>';
+  else host.innerHTML='<p class="cdError" role="alert">La galleria non è ancora caricata: ricarica la pagina.</p>';
   return;
  }
  if(page!=='schede'){if(page==='lac')h+='<div class="cdHeading"><h2>Forniture e garanzie LAC</h2>'+button('← Torna alle schede per data','data-cd-page="schede"')+'</div>';box.innerHTML=h;bind();return;}

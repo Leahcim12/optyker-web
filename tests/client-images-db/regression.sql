@@ -1,4 +1,5 @@
--- Galleria immagini: prove sulla migrazione 20261221114735_client_images con dati sintetici.
+-- Galleria immagini: prove sulla migrazione 20261221114735_client_images con dati sintetici (valide anche dopo la
+-- migrazione dei video e file, che per nota ed eliminazione risponde «Voce non trovata per questo cliente.»).
 -- Ogni chiamata è una transazione a sé, come in produzione; ogni controllo fallito interrompe lo script
 -- (psql -v ON_ERROR_STOP=1).
 \set ON_ERROR_STOP 1
@@ -133,13 +134,13 @@ select pg_temp.check((r ->> 'ok')::boolean and char_length(r -> 'data' ->> 'note
                      'nota aggiornata, al massimo 300 caratteri')
   from (select public.optyker_client_images_api('test operatore', 'password-di-prova', 'update',
           jsonb_build_object('client_id', :'c1', 'id', :'img2', 'note', repeat('x', 400))) r) x;
-select pg_temp.check(r ->> 'error' = 'Immagine non trovata per questo cliente.', 'nota bloccata con un altro cliente')
+select pg_temp.check(r ->> 'error' in ('Immagine non trovata per questo cliente.', 'Voce non trovata per questo cliente.'), 'nota bloccata con un altro cliente')
   from (select pg_temp.api('update', jsonb_build_object('client_id', :'c2', 'id', :'img2', 'note', 'no')) r) x;
 
 -- Eliminazione ---------------------------------------------------------------------------------------
 select pg_temp.check(r ->> 'error' = 'Conferma esplicita richiesta.', 'eliminazione senza conferma rifiutata')
   from (select pg_temp.api('remove', jsonb_build_object('client_id', :'c1', 'id', :'img2')) r) x;
-select pg_temp.check(r ->> 'error' = 'Immagine non trovata per questo cliente.', 'eliminazione bloccata con un altro cliente')
+select pg_temp.check(r ->> 'error' in ('Immagine non trovata per questo cliente.', 'Voce non trovata per questo cliente.'), 'eliminazione bloccata con un altro cliente')
   from (select pg_temp.api('remove', jsonb_build_object('client_id', :'c2', 'id', :'img2', 'confirm', true)) r) x;
 select pg_temp.check((r ->> 'ok')::boolean and r -> 'data' ->> 'id' = :'img2', 'immagine eliminata con conferma')
   from (select pg_temp.api('remove', jsonb_build_object('client_id', :'c1', 'id', :'img2', 'confirm', true)) r) x;
@@ -148,7 +149,7 @@ select pg_temp.check((r -> 'data' ->> 'total')::int = 2 and not (r -> 'data' -> 
   from (select pg_temp.api('list', jsonb_build_object('client_id', :'c1')) r) x;
 select pg_temp.check(r ->> 'error' = 'Immagine non trovata per questo cliente.', 'immagine eliminata non più leggibile')
   from (select pg_temp.api('get', jsonb_build_object('client_id', :'c1', 'id', :'img2')) r) x;
-select pg_temp.check(r ->> 'error' = 'Immagine non trovata per questo cliente.', 'immagine eliminata non più modificabile')
+select pg_temp.check(r ->> 'error' in ('Immagine non trovata per questo cliente.', 'Voce non trovata per questo cliente.'), 'immagine eliminata non più modificabile')
   from (select pg_temp.api('update', jsonb_build_object('client_id', :'c1', 'id', :'img2', 'note', 'x')) r) x;
 select pg_temp.check(i.removed_at is not null and i.removed_by = 'Test Operatore' and f.content is not null,
                      'copia di recupero conservata con chi l''ha eliminata')
@@ -191,7 +192,7 @@ with ins as (
   returning id)
 insert into public.optyker_client_image_files (image_id, content, thumb)
 select id, '\xffd8ff'::bytea, '\xffd8ff'::bytea from ins;
-select pg_temp.check(r ->> 'error' like 'Questo cliente ha già 1000 immagini%', 'oltre 1000 immagini per cliente rifiutate')
+select pg_temp.check(r ->> 'error' like 'Questo cliente ha già 1000 immagini%' or r ->> 'error' like 'Questo cliente ha già 1000 voci%', 'oltre 1000 immagini per cliente rifiutate')
   from (select pg_temp.api('upload', jsonb_build_object('client_id', :'c2',
           'data_base64', pg_temp.b64(pg_temp.jpeg(10)), 'thumb_base64', pg_temp.b64(pg_temp.jpeg(10)))) r) x;
 update public.optyker_client_images set removed_at = now(), removed_by = 'prova'
