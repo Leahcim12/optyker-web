@@ -1,4 +1,4 @@
-/* Galleria immagini del cliente (client-images.js): funzioni pure, senza browser né rete. */
+/* Galleria del cliente (client-images.js): funzioni pure, senza browser né rete. */
 process.env.TZ = 'Europe/Rome';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
@@ -9,7 +9,7 @@ const h = require('../client-images.js');
 test('versione e marcatore attesi dalla build', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'client-images.js'), 'utf8');
   assert.match(src, /OPTYKER_CLIENT_IMAGES_20261221/);
-  assert.equal(h.VERSION, '20261221-images1');
+  assert.equal(h.VERSION, '20261221-media1');
   assert.match(src, new RegExp("var VERSION = '" + h.VERSION + "'"));
 });
 
@@ -82,9 +82,59 @@ test('dimensioni, nome per il download e messaggi del server', () => {
   assert.equal(h.esc('<img src=x onerror="y">'), '&lt;img src=x onerror=&quot;y&quot;&gt;');
 });
 
-test('il raccoglitore del cliente ha «Immagini» tra Documenti e Chat', () => {
+test('il raccoglitore del cliente ha «Galleria» tra Documenti e Chat', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'client-dossier.js'), 'utf8');
-  assert.match(src, /\['documenti','Documenti'\],\['immagini','Immagini'\],\['chat','Chat'\]/);
+  assert.match(src, /\['documenti','Documenti'\],\['immagini','Galleria'\],\['chat','Chat'\]/);
   assert.match(src, /OPTYKER_CLIENT_IMAGES/);
   assert.match(src, /\['anagrafica','schede','ordini','documenti','immagini','chat'\]\.includes\(mapped\)/);
+});
+
+test('tipo di caricamento: immagine, video o file', () => {
+  assert.equal(h.kindOf({type: 'image/jpeg', name: 'a.jpg'}), 'image');
+  assert.equal(h.kindOf({type: 'image/heic', name: 'IMG_1.HEIC'}), 'image');
+  assert.equal(h.kindOf({type: '', name: 'IMG_1.heic'}), 'image');
+  assert.equal(h.kindOf({type: 'video/quicktime', name: 'IMG_2.MOV'}), 'video');
+  assert.equal(h.kindOf({type: '', name: 'camera.MTS'}), 'video');
+  assert.equal(h.kindOf({type: 'application/octet-stream', name: 'clip.mp4'}), 'video');
+  assert.equal(h.kindOf({type: 'application/pdf', name: 'referto.pdf'}), 'file');
+  assert.equal(h.kindOf({type: 'image/svg+xml', name: 'logo.svg'}), 'file');
+  assert.equal(h.kindOf({type: '', name: 'misure.xlsx'}), 'file');
+});
+
+test('programmi, script e pagine web non si caricano (come nel database)', () => {
+  for (const name of ['setup.exe', 'SETUP.EXE', 'script.js', 'pagina.html', 'logo.svg', 'avvio.bat', 'app.apk', 'macro.vbs'])
+    assert.equal(h.isBlocked({name, type: ''}), true, name);
+  assert.equal(h.isBlocked({name: 'finto.pdf', type: 'text/html'}), true);
+  for (const name of ['referto.pdf', 'misure.xlsx', 'lettera.docx', 'clip.mov', 'oct.dcm', 'dati.xml', 'archivio.zip'])
+    assert.equal(h.isBlocked({name, type: ''}), false, name);
+  const db = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'migrations', fs.readdirSync(path.join(__dirname, '..', 'supabase', 'migrations')).find((f) => f.endsWith('_client_media.sql'))), 'utf8');
+  const sqlList = db.match(/coalesce\(p_ext, ''\) in \(([^)]*)\)/)[1].match(/'([a-z0-9]+)'/g).map((x) => x.slice(1, -1));
+  for (const ext of sqlList) assert.equal(h.isBlocked({name: 'x.' + ext, type: ''}), true, 'stessa lista del database: ' + ext);
+});
+
+test('sigle, apertura nel browser, durata e conteggi', () => {
+  assert.equal(h.extLabel({file_name: 'Referto.pdf'}), 'PDF');
+  assert.equal(h.extLabel({file_name: 'misure.xlsx'}), 'XLSX');
+  assert.equal(h.extLabel({file_name: 'File', mime_type: 'application/pdf'}), 'PDF');
+  assert.equal(h.extLabel({file_name: 'senza', mime_type: 'application/octet-stream'}), 'FILE');
+  assert.equal(h.opensInBrowser({file_name: 'Referto.pdf', mime_type: 'application/pdf'}), true);
+  assert.equal(h.opensInBrowser({file_name: 'misure.xlsx', mime_type: 'application/vnd.ms-excel'}), false);
+  assert.equal(h.durationLabel(3), '0:03');
+  assert.equal(h.durationLabel(65.4), '1:05');
+  assert.equal(h.durationLabel(3725), '1:02:05');
+  assert.equal(h.durationLabel(null), '');
+  assert.equal(h.countsLabel({image: 3, video: 1, file: 2}), '3 immagini · 1 video · 2 file');
+  assert.equal(h.countsLabel({image: 1}), '1 immagine');
+  assert.equal(h.countsLabel({}), '');
+  assert.equal(h.MEDIA_MAX, 50 * 1024 * 1024);
+});
+
+test('messaggi della funzione e dell\'archivio', () => {
+  assert.equal(h.mediaError(404, null), 'Video e file non sono ancora attivi sul server: riprova tra qualche minuto.');
+  assert.equal(h.mediaError(401, {ok: false, auth: false, error: 'Credenziali non valide'}), 'Accesso non riuscito (Credenziali non valide): esci e accedi di nuovo.');
+  assert.equal(h.mediaError(200, {ok: false, error: 'File troppo grande: massimo 50 MB.'}), 'File troppo grande: massimo 50 MB.');
+  assert.equal(h.storageError(413, ''), 'File troppo grande per l’archivio: massimo 50 MB.');
+  assert.equal(h.storageError(400, '{"message":"The object exceeded the maximum allowed size"}'), 'File troppo grande per l’archivio: massimo 50 MB.');
+  assert.equal(h.storageError(0, ''), 'Connessione interrotta durante l’invio: riprova.');
+  assert.equal(h.storageError(500, 'x'), 'Invio all’archivio non riuscito (500): riprova.');
 });

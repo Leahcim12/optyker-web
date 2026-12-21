@@ -1,19 +1,21 @@
-/* Galleria immagini del cliente sulla pagina reale della build (_site): Clienti › cliente › «Immagini».
-   Accesso operatore e API simulati (optyker_client_images_api con un archivio in memoria, clienti sintetici):
-   nessun cliente, immagine o dato reale viene letto o scritto.
+/* Galleria del cliente sulla pagina reale della build (_site): Clienti › cliente › «Galleria» (immagini, video, file).
+   Accesso operatore e API simulati (optyker_client_images_api, funzione optyker-client-media e archivio Storage in
+   memoria, clienti sintetici): nessun cliente, file o dato reale viene letto o scritto.
    Uso: node tests/client-images-real-page.browser.cjs [_site]
    Variabili facoltative: IMAGES_ENGINE=webkit (motore di Safari), IMAGES_SCREENSHOTS (cartella per le immagini),
    CHROME_EXECUTABLE_PATH, SHOW_PAGE_ERRORS. */
-const fs = require('fs'), path = require('path'), zlib = require('zlib'), assert = require('node:assert/strict');
+const fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib'), assert = require('node:assert/strict');
 const playwright = require('playwright');
 
 const ENGINE = process.env.IMAGES_ENGINE || 'chromium';
 const SITE = path.resolve(process.argv[2] || '_site');
 const SHOTS = process.env.IMAGES_SCREENSHOTS || '';
 const A = 'c1111111-1111-4111-8111-111111111111', B = 'c2222222-2222-4222-8222-222222222222', C = 'c3333333-3333-4333-8333-333333333333';
+const D = 'c4444444-4444-4444-8444-444444444444';
 const client = (id, name, surname, ref) => ({id, name, surname, phone: '3331234567', email: 'prova@example.com', reference_code: ref,
   reference_no: ref, birth: '1980-01-01', city: 'Lallio', created_at: '2026-11-01T09:00:00Z', updated_at: '2026-11-01T09:00:00Z'});
-const CLIENTS = [client(A, 'MARIO', 'PROVA', '9001C'), client(B, 'LUCIA', 'ESEMPIO', '9002C'), client(C, 'ANNA', 'ARCHIVIO', '9003C')];
+const CLIENTS = [client(A, 'MARIO', 'PROVA', '9001C'), client(B, 'LUCIA', 'ESEMPIO', '9002C'), client(C, 'ANNA', 'ARCHIVIO', '9003C'),
+  client(D, 'PAOLO', 'FILMATO', '9004C')];
 const flat = (s) => String(s).replace(/\s+/g, ' ').trim();
 
 /* ---------- Immagini sintetiche ---------- */
@@ -45,36 +47,68 @@ function jpegSize(buf) {
   return null;
 }
 const PNG_WIDE = png(3000, 2000, 160), PNG_TALL = png(900, 1350, 40), PNG_SMALL = png(640, 480, 220);
+const CLIP = fs.readFileSync(path.join(__dirname, 'fixtures', 'clip-prova.webm'));
+const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj ' +
+  '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
+const XLSX = Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(2000, 7)]);
+const STORAGE = 'https://whgziwaegjzqsgcntesr.supabase.co/storage/v1';
+// WebKit non mostra all'intercettazione i byte dei file dentro un FormData (solo campi, nome e tipo): l'archivio
+// simulato tiene allora il file di prova con quel nome, come l'avrebbe ricevuto il server.
+const SAMPLES = {'clip prova.webm': CLIP, 'referto.pdf': PDF, 'misure.xlsx': XLSX};
+// Corpo multipart dell'invio all'archivio: il file e il suo tipo.
+function multipartFile(buf, contentType) {
+  const m = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType || '');
+  if (!buf || !m) return null;
+  const b = Buffer.from('--' + (m[1] || m[2]));
+  const parts = [];
+  for (let at = buf.indexOf(b); at >= 0;) { const next = buf.indexOf(b, at + b.length); if (next < 0) break; parts.push(buf.subarray(at + b.length + 2, next - 2)); at = next; }
+  const fields = {};
+  let file = null;
+  for (const part of parts) {
+    const sep = part.indexOf('\r\n\r\n'); if (sep < 0) continue;
+    const head = part.subarray(0, sep).toString('utf8'), body = part.subarray(sep + 4), name = (/name="([^"]*)"/.exec(head) || [])[1];
+    if (/filename=/i.test(head)) file = {body, type: ((/content-type:\s*([^\r\n]+)/i.exec(head) || [])[1] || '').trim(), name, filename: (/filename="([^"]*)"/.exec(head) || [])[1]};
+    else fields[name] = body.toString('utf8');
+  }
+  return file && {...file, fields};
+}
 
 /* ---------- API simulata: stesse regole di optyker_client_images_api ---------- */
 function fakeApi() {
-  const rows = [], seen = {list: 0, get: 0, upload: [], update: [], remove: [], other: [], noBody: []};
+  const rows = [], objects = {}, seen = {list: 0, kinds: [], get: 0, upload: [], update: [], remove: [], other: [], noBody: [],
+    media: [], put: [], open: 0};
+  let failMediaNext = false;
   // Orari veri (oggi) per i caricamenti, giorni passati per le immagini già presenti.
   let clock = Date.now() - 3600000, past = Date.now(), n = 0, failNext = false;
   const tick = () => (clock = Math.max(clock + 1000, Date.now()));
   const item = (r, thumb) => {
-    const x = {id: r.id, client_id: r.client_id, note: r.note, file_name: r.file_name, mime_type: 'image/jpeg', width: r.width, height: r.height,
-      size_bytes: r.content.length, created_at: r.created_at, created_by: r.created_by, updated_at: r.updated_at || null, updated_by: r.updated_by || null};
-    if (thumb) x.thumb_base64 = r.thumb.toString('base64');
+    const x = {id: r.id, client_id: r.client_id, kind: r.kind || 'image', note: r.note, file_name: r.file_name, mime_type: r.mime_type || 'image/jpeg',
+      width: r.width || null, height: r.height || null, size_bytes: r.size_bytes || r.content.length, duration_seconds: r.duration_seconds || null,
+      created_at: r.created_at, created_by: r.created_by, updated_at: r.updated_at || null, updated_by: r.updated_by || null};
+    if (thumb) x.thumb_base64 = r.thumb ? r.thumb.toString('base64') : null;
     return x;
   };
   const seed = (cid, note, jpeg) => {
     const id = 'f' + String(++n).padStart(7, '0') + '-0000-4000-8000-000000000000';
-    rows.push({id, client_id: cid, note, file_name: 'seed.jpg', width: jpeg.width, height: jpeg.height, content: jpeg.content,
+    rows.push({id, client_id: cid, kind: 'image', note, file_name: 'seed.jpg', width: jpeg.width, height: jpeg.height, content: jpeg.content,
       thumb: jpeg.thumb, created_at: new Date(past -= 86400000 * 3).toISOString(), created_by: 'GIORGIA BONO'});
     return id;
   };
   function handle(b) {
     if (failNext) { failNext = false; return {status: 404, body: {code: 'PGRST202', message: 'Could not find the function public.optyker_client_images_api'}}; }
     if (!b.p_username || !b.p_password) return {status: 200, body: {ok: false, auth: false, error: 'Credenziali non valide'}};
-    const p = b.p_payload || {}, live = (cid) => rows.filter((r) => r.client_id === cid && !r.removed_at);
+    const p = b.p_payload || {}, live = (cid) => rows.filter((r) => r.client_id === cid && !r.removed_at && r.status !== 'pending');
     if (!CLIENTS.some((c) => c.id === p.client_id)) return {status: 200, body: {ok: false, error: 'Apri prima il cliente.'}};
     const own = live(p.client_id).find((r) => r.id === p.id);
     switch (b.p_action) {
       case 'list': {
-        seen.list++;
-        const all = live(p.client_id).sort((x, y) => y.created_at.localeCompare(x.created_at)), off = p.offset || 0, lim = p.limit || 60;
-        return {status: 200, body: {ok: true, data: {total: all.length, offset: off, limit: lim, items: all.slice(off, off + lim).map((r) => item(r, true))}}};
+        seen.list++; seen.kinds.push(p.kind || '');
+        const counts = {};
+        for (const r of live(p.client_id)) counts[r.kind || 'image'] = (counts[r.kind || 'image'] || 0) + 1;
+        const all = live(p.client_id).filter((r) => !p.kind || (r.kind || 'image') === p.kind).sort((x, y) => y.created_at.localeCompare(x.created_at));
+        const off = p.offset || 0, lim = p.limit || 60;
+        return {status: 200, body: {ok: true, data: {total: all.length, counts, kind: p.kind || null, offset: off, limit: lim,
+          items: all.slice(off, off + lim).map((r) => item(r, true))}}};
       }
       case 'get':
         seen.get++;
@@ -84,7 +118,7 @@ function fakeApi() {
         const content = Buffer.from(p.data_base64 || '', 'base64'), thumb = Buffer.from(p.thumb_base64 || '', 'base64');
         seen.upload.push({payload: p, content, thumb});
         if (content[0] !== 0xff || content[1] !== 0xd8) return {status: 200, body: {ok: false, error: 'Formato non supportato: carica una foto JPG, PNG o WebP.'}};
-        const r = {id: 'u' + String(++n).padStart(7, '0') + '-0000-4000-8000-000000000000', client_id: p.client_id, note: p.note || '',
+        const r = {id: 'u' + String(++n).padStart(7, '0') + '-0000-4000-8000-000000000000', client_id: p.client_id, kind: 'image', note: p.note || '',
           file_name: String(p.file_name || 'Immagine').replace(/\.[A-Za-z0-9]{1,5}$/, '') + '.jpg', width: p.width, height: p.height, content, thumb,
           created_at: new Date(tick()).toISOString(), created_by: 'MICHAEL MOLOGNI'};
         rows.push(r);
@@ -106,7 +140,46 @@ function fakeApi() {
         return {status: 200, body: {ok: false, error: 'Azione non riconosciuta.'}};
     }
   }
-  return {rows, seen, seed, handle, failOnce: () => { failNext = true; }};
+  // Funzione optyker-client-media: stesse regole di optyker_client_media_api, indirizzi dell'archivio simulato.
+  function media(b) {
+    const p = b.payload || {};
+    seen.media.push({action: b.action, payload: p, username: b.username, password: b.password});
+    if (failMediaNext) { failMediaNext = false; return {status: 404, body: {code: 'NOT_FOUND', message: 'Requested function was not found'}}; }
+    if (!b.username || !b.password) return {status: 401, body: {ok: false, auth: false, error: 'Credenziali non valide'}};
+    if (!CLIENTS.some((c) => c.id === p.client_id)) return {status: 200, body: {ok: false, error: 'Apri prima il cliente.'}};
+    const r = rows.find((x) => x.id === p.id && x.client_id === p.client_id);
+    if (b.action === 'prepare') {
+      if (/\.(exe|bat|js|html?|svg)$/i.test(p.file_name || '')) return {status: 200, body: {ok: false, error: 'Questo tipo di file non si può caricare (programmi, script e pagine web).'}};
+      if (!(p.size_bytes > 0) || p.size_bytes > 52428800) return {status: 200, body: {ok: false, error: 'File troppo grande: massimo 50 MB.'}};
+      const id = 'm' + String(++n).padStart(7, '0') + '-0000-4000-8000-000000000000', ext = ((/\.([A-Za-z0-9]{1,8})$/.exec(p.file_name || '') || [])[1] || '').toLowerCase();
+      const row = {id, client_id: p.client_id, kind: p.kind, status: 'pending', storage_path: p.client_id + '/' + id + (ext ? '.' + ext : ''),
+        note: '', file_name: p.file_name, mime_type: p.mime_type || 'application/octet-stream', width: p.width, height: p.height,
+        duration_seconds: p.duration ? Math.round(p.duration * 100) / 100 : null, size_bytes: p.size_bytes, content: Buffer.alloc(0),
+        thumb: p.thumb_base64 ? Buffer.from(p.thumb_base64, 'base64') : null, created_at: new Date(tick()).toISOString(), created_by: 'MICHAEL MOLOGNI'};
+      rows.push(row);
+      return {status: 200, body: {ok: true, data: {item: item(row, true), upload_url: STORAGE + '/object/upload/sign/optyker-client-media/' + row.storage_path + '?token=UP-' + id}}};
+    }
+    if (b.action === 'finish') {
+      if (!r || r.status !== 'pending') return {status: 200, body: {ok: false, error: 'Caricamento non trovato: riprova.'}};
+      const o = objects[r.storage_path];
+      if (!o) return {status: 200, body: {ok: false, retry: true, error: 'Il file non è ancora arrivato nell\'archivio: riprova.'}};
+      r.status = 'ready'; r.size_bytes = o.body.length || r.size_bytes;
+      return {status: 200, body: {ok: true, data: item(r, true)}};
+    }
+    if (b.action === 'open') {
+      seen.open++;
+      if (!r || r.status !== 'ready' || r.removed_at) return {status: 200, body: {ok: false, error: 'File non trovato per questo cliente.'}};
+      const url = STORAGE + '/object/sign/optyker-client-media/' + r.storage_path + '?token=GET-' + r.id;
+      return {status: 200, body: {ok: true, data: {url, download_url: url + '&download=' + encodeURIComponent(r.file_name), expires_in: 3600}}};
+    }
+    if (b.action === 'abort') {
+      const i = rows.findIndex((x) => x.id === p.id && x.status === 'pending');
+      if (i >= 0) { delete objects[rows[i].storage_path]; rows.splice(i, 1); }
+      return {status: 200, body: {ok: true, data: {}}};
+    }
+    return {status: 400, body: {ok: false, error: 'Azione non riconosciuta.'}};
+  }
+  return {rows, objects, seen, seed, handle, media, failOnce: () => { failNext = true; }, failMediaOnce: () => { failMediaNext = true; }};
 }
 
 // JPEG sintetici fatti dal browser stesso (immagine e miniatura), per le immagini già presenti nell'archivio.
@@ -139,7 +212,7 @@ async function login(page) {
   }
   await page.fill('#optykerAuthPassword', 'SYNTHETIC_PASSWORD'); await page.click('.optykerLoginButton');
   await page.waitForFunction(() => window.optykerAuthenticated === true);
-  await page.waitForFunction(() => window.OPTYKER_CLIENT_IMAGES && window.OPTYKER_CLIENT_IMAGES.version === '20261221-images1');
+  await page.waitForFunction(() => window.OPTYKER_CLIENT_IMAGES && window.OPTYKER_CLIENT_IMAGES.version === '20261221-media1');
 }
 async function openClient(page, id, label, touch) {
   await page.evaluate(() => window.showModule && window.showModule('clients'));
@@ -169,7 +242,7 @@ async function pickFiles(page, files) {
   assert.equal((html.match(/id="optykerClientImagesJs"/g) || []).length, 1, 'galleria caricata una volta');
   const src = html.match(/<script id="optykerClientImagesJs" defer src="\/(client-images\.[0-9a-f]{12}\.js)"><\/script>/);
   assert.ok(src && fs.existsSync(path.join(SITE, src[1])), 'file della galleria pubblicato con la sua impronta');
-  assert.match(html, /client-dossier\.js\?v=20261221-images1/, 'raccoglitore con la sezione Immagini');
+  assert.match(html, /client-dossier\.js\?v=20261221-media1/, 'raccoglitore con la sezione Galleria');
   for (const alias of ['gestionale-v2', 'gestionale-v3']) assert.equal(fs.readFileSync(path.join(SITE, alias, 'index.html'), 'utf8'), html);
 
   const browser = await playwright[ENGINE].launch({headless: true,
@@ -184,9 +257,36 @@ async function pickFiles(page, files) {
       const req = route.request(), url = new URL(req.url());
       // WebKit passa da qui anche gli indirizzi blob: e data: delle foto scelte: restano al browser.
       if (!/^https?:$/.test(url.protocol)) return route.continue();
-      const cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, authorization, apikey', 'Access-Control-Allow-Methods': 'POST,GET,OPTIONS'};
+      const cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, authorization, apikey, x-upsert',
+        'Access-Control-Allow-Methods': 'POST,GET,PUT,OPTIONS'};
       if (url.hostname.endsWith('supabase.co')) {
         if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+        if (url.pathname === '/functions/v1/optyker-client-media') {
+          let mb = {}; try { mb = req.postDataJSON() || {}; } catch (e) { mb = {}; }
+          const r = api.media(mb);
+          return route.fulfill({status: r.status, headers: cors, contentType: 'application/json', body: JSON.stringify(r.body)});
+        }
+        const up = url.pathname.match(/^\/storage\/v1\/object\/upload\/sign\/optyker-client-media\/(.+)$/);
+        if (up && req.method() === 'PUT') {
+          const h = req.headers(), raw = req.postDataBuffer(), part = multipartFile(raw, h['content-type']);
+          const row = api.rows.find((x) => x.storage_path === decodeURIComponent(up[1]));
+          api.seen.put.push({path: decodeURIComponent(up[1]), token: url.searchParams.get('token'), apikey: h['apikey'], upsert: h['x-upsert'],
+            auth: h['authorization'] || '', bytes: part ? part.body.length : null, type: part && part.type, cache: part && part.fields.cacheControl,
+            multipart: /multipart\/form-data/.test(h['content-type'] || '')});
+          await new Promise((r) => setTimeout(r, 300));
+          if (!row) return route.fulfill({status: 400, headers: cors, contentType: 'application/json', body: '{"error":"invalid token"}'});
+          api.objects[row.storage_path] = {body: part && part.body.length ? part.body : SAMPLES[row.file_name] || Buffer.alloc(row.size_bytes),
+            type: (part && part.type) || row.mime_type};
+          return route.fulfill({status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({Key: 'optyker-client-media/' + row.storage_path})});
+        }
+        const get = url.pathname.match(/^\/storage\/v1\/object\/sign\/optyker-client-media\/(.+)$/);
+        if (get) {
+          const o = api.objects[decodeURIComponent(get[1])];
+          if (!o) return route.fulfill({status: 404, headers: cors, body: '{"error":"not found"}'});
+          const dl = url.searchParams.get('download');
+          return route.fulfill({status: 200, headers: {...cors, ...(dl !== null ? {'Content-Disposition': 'attachment; filename="' + dl.replace(/"/g, '') + '"'} : {})},
+            contentType: o.type || 'application/octet-stream', body: o.body});
+        }
         let b = {}; try { b = req.postDataJSON() || {}; } catch (e) { b = {}; }
         const m = url.pathname.match(/\/rest\/v1\/rpc\/([a-z_]+)$/);
         if (m && m[1] === 'optyker_client_images_api') {
@@ -231,6 +331,7 @@ async function pickFiles(page, files) {
       const txt = current && !current.isClosed() ? await current.evaluate(() => ((document.querySelector('#cdImages') || document.querySelector('.ciViewer') || document.body).innerText || '').replace(/\s+/g, ' ').slice(0, 1500)) : '';
       const s = currentApi ? currentApi.seen : {};
       const info = {engine: ENGINE, page: txt, uploads: (s.upload || []).map((x) => ({name: x.payload.file_name, bytes: x.content.length})),
+        media: (s.media || []).map((x) => x.action + ':' + (x.payload.file_name || x.payload.id || '')), put: s.put, open: s.open,
         noBody: s.noBody, list: s.list, get: s.get, errors: errors.map((e) => e.split('\n')[0]).slice(-8)};
       console.error('DIAGNOSI ' + JSON.stringify(info));
       console.log('::error::' + ENGINE + ' ' + JSON.stringify(info).replace(/%/g, '%25').replace(/\r?\n/g, ' ').slice(0, 3000));
@@ -249,8 +350,8 @@ async function pickFiles(page, files) {
     await login(page);
     await openClient(page, A, 'PROVA MARIO');
     const nav = (await page.locator('#clientDossier .cdNav button').allInnerTexts()).map(flat);
-    assert.deepEqual(nav, ['Anagrafica', 'Schede cliente', 'Ordini', 'Documenti', 'Immagini', 'Chat']);
-    checks.push('«Immagini» nella barra del cliente, tra Documenti e Chat');
+    assert.deepEqual(nav, ['Anagrafica', 'Schede cliente', 'Ordini', 'Documenti', 'Galleria', 'Chat']);
+    checks.push('«Galleria» nella barra del cliente, tra Documenti e Chat');
 
     // Server non ancora aggiornato: messaggio chiaro, poi «Aggiorna».
     api.failOnce();
@@ -259,20 +360,22 @@ async function pickFiles(page, files) {
     ok(/non è ancora attiva sul server/.test(await page.innerText('#cdImages .ciError')), 'messaggio se il server non ha ancora la galleria');
     await page.click('#cdImages [data-ci-refresh]');
     await page.waitForSelector('#cdImages .ciEmpty');
-    ok(/Nessuna immagine per PROVA MARIO/i.test(flat(await page.innerText('#cdImages .ciEmpty'))), 'galleria vuota con il nome del cliente');
-    ok(await page.locator('#clientDossier button[data-cd-page="immagini"]').getAttribute('aria-current') === 'page', 'pulsante Immagini attivo');
+    ok(/Galleria vuota per PROVA MARIO/i.test(flat(await page.innerText('#cdImages .ciEmpty'))), 'galleria vuota con il nome del cliente');
+    ok(/video \(fino a 50 MB\) e documenti come PDF/.test(await page.innerText('#cdImages .ciEmpty')), 'la galleria vuota dice che si caricano anche video e documenti');
+    ok(await page.locator('#clientDossier button[data-cd-page="immagini"]').getAttribute('aria-current') === 'page', 'pulsante Galleria attivo');
     for (const id of ['clientAnagraficaSection', 'clientSheetsSection', 'clientInformativeSection', 'clientOnlineOrdersSection', 'clientChatSection'])
-      assert.equal(await page.locator('#' + id).isVisible(), false, id + ' nascosta nella sezione Immagini');
+      assert.equal(await page.locator('#' + id).isVisible(), false, id + ' nascosta nella sezione Galleria');
     checks.push('altre sezioni del cliente nascoste');
     await shot(page, '1-pc-vuota');
 
-    // Caricamento: due foto e un file che non è un'immagine.
+    // Caricamento: due foto e un programma (che non si carica).
     await pickFiles(page, [{name: 'topografia OD.png', mimeType: 'image/png', buffer: PNG_WIDE},
       {name: 'occhiale scelto.png', mimeType: 'image/png', buffer: PNG_TALL},
-      {name: 'appunti.txt', mimeType: 'text/plain', buffer: Buffer.from('non è una foto')}]);
+      {name: 'setup.exe', mimeType: 'application/x-msdownload', buffer: Buffer.from('MZ programma di prova')}]);
     await page.waitForFunction(() => document.querySelectorAll('#cdImages .ciTile').length === 2, null, {timeout: 30000});
     await page.waitForSelector('#cdImages .ciUploads .ciUp-error');
-    assert.equal(api.seen.upload.length, 2, 'due caricamenti, il file di testo resta nella pagina');
+    assert.equal(api.seen.upload.length, 2, 'due caricamenti, il programma resta nella pagina');
+    ok(api.seen.media.length === 0 && api.seen.put.length === 0, 'programma fermato nella pagina: nessun invio all’archivio');
     const [wide, tall] = api.seen.upload;
     ok(wide.payload.client_id === A && tall.payload.client_id === A, 'foto inviate per il cliente aperto');
     assert.deepEqual(jpegSize(wide.content), {width: 2560, height: 1707});
@@ -284,16 +387,19 @@ async function pickFiles(page, files) {
     ok(th && th.width === 400 && th.height === 267 && wide.thumb.length < 300000, 'miniatura da 400 px');
     ok(!wide.content.subarray(0, 64).includes(Buffer.from('Exif')), 'nessun dato EXIF nella foto inviata');
     ok(wide.payload.file_name === 'topografia OD.png' && !('note' in wide.payload), 'nome del file originale, nessuna nota inventata');
-    ok(/Non è un’immagine/.test(await page.innerText('#cdImages .ciUploads')), 'file non immagine segnalato');
+    ok(/setup\.exe\s*Questo tipo di file non si può caricare \(programmi, script e pagine web\)/.test(await page.innerText('#cdImages .ciUploads')) &&
+      await page.locator('#cdImages .ciUp-error [data-ci-retry]').count() === 0, 'programma segnalato, senza «Riprova»');
     ok(/Oggi · /.test(await page.innerText('#cdImages .ciDay h3')), 'immagini raggruppate sotto «Oggi»');
-    ok(/2 immagini/.test(await page.innerText('#cdImages .ciHead p')), 'conteggio delle immagini');
+    ok(/^2 immagini/.test(await page.innerText('#cdImages .ciHead p')), 'conteggio delle immagini');
+    assert.deepEqual((await page.locator('#cdImages [data-ci-filter]').allInnerTexts()).map(flat), ['Tutto 2', 'Immagini 2', 'Video 0', 'File 0']);
+    checks.push('filtri con i numeri per tipo');
     ok(await page.evaluate(() => [...document.querySelectorAll('#cdImages .ciTile')].every((t) => {
       const a = t.getBoundingClientRect(), b = t.querySelector('img').getBoundingClientRect();
       return Math.abs(a.width - a.height) < 2 && b.width >= a.width - 3 && b.height >= a.height - 3;
     })), 'miniature quadrate, foto a tutta casella');
     await page.mouse.move(5, 5); await page.waitForTimeout(250);
     ok(await page.evaluate(() => { const b = document.querySelector('#cdImages [data-ci-pick]'); return getComputedStyle(b).backgroundColor === 'rgb(170, 23, 48)'; }),
-      '«+ Carica immagini» in evidenza');
+      '«+ Carica» in evidenza');
     await page.click('#cdImages [data-ci-clear-uploads]');
     assert.equal(await page.locator('#cdImages .ciUploads').count(), 0);
     await shot(page, '2-pc-galleria');
@@ -398,7 +504,7 @@ async function pickFiles(page, files) {
     await tiles(page).first().click();
     await waitFull(page);
     ok(api.seen.get === before + 1, 'immagine intera letta dal server per la cliente giusta');
-    ok(/caricata da GIORGIA BONO/.test(await meta(page)), 'chi l’ha caricata');
+    ok(/caricato da GIORGIA BONO/.test(await meta(page)), 'chi l’ha caricata');
     await page.keyboard.press('Escape');
     await openClient(page, A, 'PROVA MARIO');
     await openImages(page);
@@ -409,8 +515,8 @@ async function pickFiles(page, files) {
     await openClient(page, C, 'ARCHIVIO ANNA');
     await openImages(page);
     assert.equal(await tiles(page).count(), 60, 'prima pagina da 60 immagini');
-    ok(/62 immagini/.test(await page.innerText('#cdImages .ciHead p')) && /Mostra altre 2/.test(await page.innerText('#cdImages [data-ci-more]')),
-      'conteggio totale e «Mostra altre 2»');
+    ok(/62 immagini/.test(await page.innerText('#cdImages .ciHead p')) && /Mostra altri 2/.test(await page.innerText('#cdImages [data-ci-more]')),
+      'conteggio totale e «Mostra altri 2»');
     await tiles(page).nth(59).click();
     await waitFull(page);
     ok((await meta(page)).startsWith('60 di 62') && await page.locator('.ciViewer [data-ci-next]').isEnabled(), 'freccia attiva anche oltre la pagina caricata');
@@ -430,9 +536,157 @@ async function pickFiles(page, files) {
     ok(await page.locator('#clientInformativeSection').isVisible(), 'Documenti come prima');
     await page.click('#clientDossier button[data-cd-page="immagini"]');
     await page.waitForSelector('#cdImages .ciTile');
-    ok(await page.locator('#clientInformativeSection').isVisible() === false, 'da Documenti a Immagini');
+    ok(await page.locator('#clientInformativeSection').isVisible() === false, 'da Documenti a Galleria');
     await page.evaluate(() => window.optykerClientOpenPage('immagini'));
     ok(await page.locator('#clientDossier button[data-cd-page="immagini"]').getAttribute('aria-current') === 'page', 'apertura anche dal comando delle pagine');
+
+    /* ---------- Video e file: archivio privato con indirizzi firmati ---------- */
+    await openClient(page, D, 'FILMATO PAOLO');
+    await openImages(page);
+    ok(/Galleria vuota per FILMATO PAOLO/i.test(flat(await page.innerText('#cdImages .ciEmpty'))) &&
+      await page.locator('#cdImages [data-ci-filter]').count() === 0, 'quarto cliente: galleria vuota, senza filtri');
+    await page.evaluate(() => {
+      window.__ciBarSeen = false;
+      new MutationObserver(() => { if (document.querySelector('#cdImages .ciUpBar')) window.__ciBarSeen = true; })
+        .observe(document.body, {subtree: true, childList: true});
+    });
+    const media0 = api.seen.media.length, put0 = api.seen.put.length, list0 = api.seen.upload.length;
+    api.failMediaOnce(); // la prima chiamata trova la funzione non ancora pubblicata
+    await pickFiles(page, [{name: 'clip prova.webm', mimeType: 'video/webm', buffer: CLIP},
+      {name: 'referto.pdf', mimeType: 'application/pdf', buffer: PDF},
+      {name: 'misure.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: XLSX},
+      {name: 'vuoto.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(0)}]);
+    await page.waitForFunction(() => document.querySelectorAll('#cdImages .ciTile-file').length === 2 &&
+      !document.querySelector('#cdImages .ciUp-working, #cdImages .ciUp-waiting'), null, {timeout: 60000});
+    const row = (name) => page.locator('#cdImages .ciUp', {has: page.locator('.ciUpName', {hasText: name})});
+    ok(/Video e file non sono ancora attivi sul server/.test(await row('clip prova.webm').innerText()) &&
+      await row('clip prova.webm').locator('[data-ci-retry]').count() === 1, 'funzione non ancora pubblicata: messaggio chiaro e «Riprova»');
+    ok(/File vuoto/.test(await row('vuoto.pdf').innerText()) && await row('vuoto.pdf').locator('[data-ci-retry]').count() === 0, 'file vuoto segnalato, senza invio');
+    ok(await page.evaluate(() => window.__ciBarSeen === true), 'barra di avanzamento durante l’invio');
+
+    // Video oltre 50 MB: fermato nella pagina, prima di qualsiasi invio.
+    const bigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-media-')), big = path.join(bigDir, 'visita lunga.mp4');
+    fs.writeFileSync(big, ''); fs.truncateSync(big, 50 * 1024 * 1024 + 1);
+    const mediaBig = api.seen.media.length;
+    await pickFiles(page, big);
+    await page.waitForFunction(() => /visita lunga\.mp4/.test((document.querySelector('#cdImages .ciUploads') || {}).innerText || ''));
+    ok(/File troppo grande: massimo 50 MB \(registra un video più corto\)/.test(await row('visita lunga.mp4').innerText()) &&
+      api.seen.media.length === mediaBig && await row('visita lunga.mp4').locator('[data-ci-retry]').count() === 0, 'video oltre 50 MB fermato nella pagina');
+    fs.rmSync(bigDir, {recursive: true, force: true});
+
+    // «Riprova» sul video.
+    await row('clip prova.webm').locator('[data-ci-retry]').click();
+    await page.waitForFunction(() => document.querySelectorAll('#cdImages .ciTile-video').length === 1 &&
+      !document.querySelector('#cdImages .ciUp-working, #cdImages .ciUp-waiting'), null, {timeout: 60000});
+    ok(/^3 caricati, 2 non caricati/.test(flat(await page.innerText('#cdImages .ciUploads header'))), 'riepilogo dei caricamenti');
+    const calls = api.seen.media.slice(media0);
+    assert.deepEqual(calls.map((c) => c.action), ['prepare', 'prepare', 'finish', 'prepare', 'finish', 'prepare', 'finish']);
+    checks.push('ogni file: preparazione, invio all’archivio e conferma, uno alla volta');
+    ok(calls.every((c) => c.username && c.password === 'SYNTHETIC_PASSWORD' && c.payload.client_id === D), 'funzione chiamata con l’operatore e il cliente aperto');
+    ok(api.seen.upload.length === list0, 'video e file non passano dall’API delle immagini');
+    const vprep = calls.filter((c) => c.action === 'prepare' && c.payload.kind === 'video').at(-1).payload;
+    ok(vprep.file_name === 'clip prova.webm' && vprep.mime_type === 'video/webm' && vprep.size_bytes === CLIP.length, 'video: nome, tipo e dimensione');
+    if (ENGINE === 'chromium') {
+      ok(vprep.duration > 2.5 && vprep.duration < 3.5 && vprep.width === 320 && vprep.height === 240, 'video: durata e dimensioni lette nella pagina');
+      const vt = jpegSize(Buffer.from(vprep.thumb_base64 || '', 'base64'));
+      ok(vt && vt.width === 320 && vt.height === 240, 'video: fotogramma come miniatura');
+    }
+    const pprep = calls.find((c) => c.action === 'prepare' && c.payload.file_name === 'referto.pdf').payload;
+    ok(pprep.kind === 'file' && pprep.mime_type === 'application/pdf' && pprep.size_bytes === PDF.length && !pprep.thumb_base64, 'PDF come file, senza miniatura');
+    const puts = api.seen.put.slice(put0);
+    ok(puts.length === 3 && puts.every((x) => x.multipart && x.apikey && x.upsert === 'false' && !x.auth && /^UP-/.test(x.token) && x.path.startsWith(D + '/')),
+      'invio diretto all’archivio con l’indirizzo firmato, nella cartella del cliente, senza password');
+    const SENT = {webm: [CLIP.length, 'video/webm'], pdf: [PDF.length, 'application/pdf'], xlsx: [XLSX.length, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']};
+    ok(puts.every((x) => x.cache === '3600' && SENT[x.path.split('.').pop()][1] === x.type), 'file inviati con il loro tipo, nel campo del file');
+    // Chromium mostra anche i byte inviati: i file arrivano interi.
+    if (ENGINE === 'chromium') ok(puts.every((x) => x.bytes === SENT[x.path.split('.').pop()][0]), 'file inviati interi');
+
+    // Caselle, conteggi e filtri.
+    ok(/^1 video · 2 file/.test(await page.innerText('#cdImages .ciHead p')), 'conteggio per tipo');
+    assert.deepEqual((await page.locator('#cdImages [data-ci-filter]').allInnerTexts()).map(flat), ['Tutto 3', 'Immagini 0', 'Video 1', 'File 2']);
+    const vtile = page.locator('#cdImages .ciTile-video');
+    if (ENGINE === 'chromium') ok(await vtile.locator('img').count() === 1 && /▶ 0:03/.test(await vtile.innerText()), 'casella del video: fotogramma e durata');
+    else ok(/▶/.test(await vtile.innerText()), 'casella del video con ▶');
+    assert.deepEqual((await page.locator('#cdImages .ciTile-file .ciTileIcon').allInnerTexts()).map(flat), ['XLSX', 'PDF']);
+    ok(/referto\.pdf/.test(await page.innerText('#cdImages .ciGrid')), 'caselle dei file con la sigla e il nome');
+    await page.click('#cdImages [data-ci-clear-uploads]');
+    await shot(page, '6-pc-video-file');
+    await page.click('#cdImages [data-ci-filter="video"]');
+    await page.waitForFunction(() => document.querySelectorAll('#cdImages .ciTile').length === 1 && !!document.querySelector('#cdImages .ciTile-video'));
+    ok(api.seen.kinds.at(-1) === 'video' && await page.locator('#cdImages [data-ci-filter="video"]').getAttribute('aria-pressed') === 'true', 'filtro Video: solo i video');
+    await page.click('#cdImages [data-ci-filter="file"]');
+    await page.waitForFunction(() => document.querySelectorAll('#cdImages .ciTile').length === 2 && document.querySelectorAll('#cdImages .ciTile-file').length === 2);
+    ok(api.seen.kinds.at(-1) === 'file', 'filtro File: solo i documenti');
+    await page.click('#cdImages [data-ci-filter="image"]');
+    await page.waitForSelector('#cdImages .ciEmpty');
+    ok(/Nessun elemento di questo tipo per FILMATO PAOLO/.test(flat(await page.innerText('#cdImages .ciEmpty'))), 'filtro Immagini senza voci: messaggio');
+    await page.click('#cdImages [data-ci-filter=""]');
+    await page.waitForFunction(() => document.querySelectorAll('#cdImages .ciTile').length === 3);
+
+    // Video nella vista grande: indirizzo firmato, comandi, durata.
+    const open0 = api.seen.open;
+    await vtile.click();
+    await page.waitForSelector('.ciViewer', {state: 'visible'});
+    await page.waitForSelector('.ciViewer .ciVVideo, .ciViewer .ciVError', {timeout: 20000});
+    ok((await meta(page)).startsWith('1 di 3') && /39 KB/.test(await meta(page)), 'video aperto dalla casella, con la dimensione');
+    if (ENGINE === 'chromium') {
+      await page.waitForFunction(() => { const v = document.querySelector('.ciViewer .ciVVideo'); return v && v.readyState >= 1 && v.duration > 2.5; }, null, {timeout: 20000});
+      const vsrc = await page.locator('.ciViewer .ciVVideo').getAttribute('src');
+      ok(vsrc.startsWith(STORAGE + '/object/sign/optyker-client-media/' + D + '/') && /token=GET-/.test(vsrc) && !/download=/.test(vsrc), 'video letto dall’indirizzo firmato');
+      ok(await page.locator('.ciViewer .ciVVideo').evaluate((v) => v.controls && v.hasAttribute('playsinline')), 'video con i comandi, anche sull’iPad senza schermo intero');
+      ok(api.seen.open === open0 + 1, 'un solo indirizzo chiesto per il video');
+      ok(/0:03/.test(await meta(page)), 'durata del video nei dettagli');
+      ok(await page.locator('.ciViewer [data-ci-close]').evaluate((n) => n === document.activeElement), 'fuoco ancora su Chiudi all’arrivo del video');
+      await shot(page, '6b-pc-video');
+      // Nota sul video: il video resta lo stesso elemento (non riparte).
+      await page.locator('.ciViewer .ciVVideo').evaluate((v) => { window.__ciVideoEl = v; });
+      await page.click('.ciViewer [data-ci-note]');
+      await page.fill('.ciViewer [data-ci-note-input]', 'Video lampada a fessura OD');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.ciViewer .ciVNote:not(.ciVNoNote)');
+      ok(await page.evaluate(() => document.querySelector('.ciViewer .ciVVideo') === window.__ciVideoEl), 'scrivendo la nota il video non riparte');
+      ok(api.seen.update.at(-1).note === 'Video lampada a fessura OD', 'nota del video salvata');
+    } else {
+      await page.waitForTimeout(1500);
+      ok(await page.locator('.ciViewer .ciVVideo').count() === 1 || /non riesce a riprodurre il video/.test(await page.innerText('.ciViewer')), 'video nella vista grande, o invito a scaricarlo');
+    }
+    ok(/[?&]download=clip%20prova\.webm$/.test(await page.locator('.ciViewer a[data-ci-download]').getAttribute('href')), 'Scarica il video con il suo nome');
+
+    // File: Excel solo da scaricare, PDF da aprire o scaricare.
+    await page.locator('.ciViewer [data-ci-close]').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForSelector('.ciViewer .ciVFileActions');
+    ok((await meta(page)).startsWith('2 di 3') && flat(await page.innerText('.ciViewer .ciVFileIcon')) === 'XLSX', 'freccia: dal video al foglio Excel');
+    ok(await page.locator('.ciViewer [data-ci-open-file]').count() === 0 && await page.locator('.ciViewer .ciVFileActions a').count() === 1, 'foglio Excel: solo «Scarica»');
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => /^3 di 3/.test(document.querySelector('.ciViewer .ciVMeta span').textContent) && document.querySelector('.ciViewer [data-ci-open-file]'));
+    const apri = page.locator('.ciViewer [data-ci-open-file]');
+    ok(await apri.getAttribute('target') === '_blank' && /\/object\/sign\/optyker-client-media\//.test(await apri.getAttribute('href')) && !/download=/.test(await apri.getAttribute('href')),
+      'PDF: «Apri» in una nuova scheda');
+    ok(/application\/pdf · \d+ KB/.test(await page.innerText('.ciViewer .ciVFileInfo')), 'PDF: tipo e dimensione');
+    ok(await page.locator('.ciViewer .ciVFileIcon').evaluate((n) => parseFloat(getComputedStyle(n).fontSize) >= 20 && getComputedStyle(n).color === 'rgb(255, 255, 255)'),
+      'sigla del file grande e leggibile');
+    if (ENGINE === 'chromium') {
+      const [download] = await Promise.all([page.waitForEvent('download'), page.click('.ciViewer a[data-ci-download]')]);
+      ok(fs.readFileSync(await download.path()).equals(PDF) && /referto\.pdf$/.test(download.suggestedFilename()), 'Scarica salva il PDF intero');
+    }
+    await shot(page, '7-pc-pdf');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.ciViewer', {state: 'detached'});
+
+    // Eliminazione del video: conferma con il tipo, conteggi aggiornati.
+    await vtile.click();
+    await page.waitForSelector('.ciViewer [data-ci-delete]:not([disabled])');
+    let asked = '';
+    page.once('dialog', (d) => { asked = flat(d.message()); d.accept(); });
+    await page.click('.ciViewer [data-ci-delete]');
+    await page.waitForFunction(() => document.querySelectorAll('#cdImages .ciTile').length === 2);
+    ok(/^Eliminare il video del \d\d\/\d\d\/\d{4} delle \d\d:\d\d di FILMATO PAOLO\?/.test(asked), 'conferma: «Eliminare il video …»');
+    ok(api.seen.remove.at(-1).client_id === D && api.seen.remove.at(-1).confirm === true, 'video eliminato con conferma esplicita');
+    ok((await meta(page)).startsWith('1 di 2'), 'dopo l’eliminazione si vede il file successivo');
+    await page.keyboard.press('Escape');
+    ok(/^2 file/.test(await page.innerText('#cdImages .ciHead p')) &&
+      flat(await page.locator('#cdImages [data-ci-filter="video"]').innerText()) === 'Video 0', 'conteggi aggiornati dopo l’eliminazione');
     await page.close();
 
     /* ---------- iPad (tocco) ---------- */
@@ -446,9 +700,10 @@ async function pickFiles(page, files) {
     await openImages(pad, true);
     assert.equal(await tiles(pad).count(), 2);
     const camera = pad.locator('#cdImages [data-ci-camera]');
-    ok(await camera.isVisible(), 'iPad: pulsante «Scatta foto»');
+    ok(await camera.isVisible() && flat(await camera.innerText()) === 'Fotocamera', 'iPad: pulsante «Fotocamera»');
     const [cam] = await Promise.all([pad.waitForEvent('filechooser'), camera.tap()]);
-    ok(await cam.element().evaluate((n) => n.getAttribute('capture') === 'environment' && !n.multiple), 'Scatta foto apre la fotocamera posteriore');
+    ok(await cam.element().evaluate((n) => n.getAttribute('capture') === 'environment' && !n.multiple && n.accept === 'image/*,video/*'),
+      'Fotocamera: foto o video dalla fotocamera posteriore');
     await cam.setFiles([{name: 'image.jpg', mimeType: 'image/png', buffer: PNG_SMALL}]);
     await pad.waitForFunction(() => document.querySelectorAll('#cdImages .ciTile').length === 3, null, {timeout: 20000});
     await shot(pad, '4-ipad-galleria');

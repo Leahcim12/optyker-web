@@ -1,7 +1,7 @@
-name: Verifica galleria immagini del cliente
+name: Verifica galleria del cliente (immagini, video e file)
 on:
   push:
-    branches: [galleria-immagini-cliente, main]
+    branches: [galleria-immagini-cliente, galleria-video-file, main]
     paths:
       - 'client-images.js'
       - 'client-dossier.js'
@@ -9,7 +9,11 @@ on:
       - 'scripts/apply_client_workspace_original.py'
       - 'scripts/vercel-build-20261013.sh'
       - 'supabase/migrations/*_client_images.sql'
+      - 'supabase/migrations/*_client_media.sql'
+      - 'supabase/functions/optyker-client-media/**'
       - 'tests/client-images*'
+      - 'tests/client-media*'
+      - 'tests/fixtures/clip-prova.webm'
       - 'tests/client-images-db/**'
       - 'tests/client-dossier*'
       - '.github/workflows/client-images-check.yml'
@@ -43,7 +47,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: API optyker_client_images_api su PostgreSQL con dati sintetici
+      - name: API della galleria su PostgreSQL con dati sintetici (immagini, poi video e file)
         run: |
           psql -v ON_ERROR_STOP=1 -q -f tests/client-images-db/schema.sql
           for m in supabase/migrations/*_client_images.sql; do
@@ -51,11 +55,23 @@ jobs:
             psql -v ON_ERROR_STOP=1 -q -f "$m"   # la migrazione si può ripetere
           done
           psql -v ON_ERROR_STOP=1 -At -f tests/client-images-db/regression.sql
+          for m in supabase/migrations/*_client_media.sql; do
+            psql -v ON_ERROR_STOP=1 -q -f "$m"
+            psql -v ON_ERROR_STOP=1 -q -f "$m"   # anche questa si può ripetere
+          done
+          psql -v ON_ERROR_STOP=1 -At -f tests/client-images-db/regression-media.sql
+          # Le immagini funzionano come prima anche con la nuova API (pagina già pubblicata, migrazione nuova).
+          createdb compat
+          psql -d compat -v ON_ERROR_STOP=1 -q -f tests/client-images-db/schema.sql
+          for m in supabase/migrations/*_client_images.sql supabase/migrations/*_client_media.sql; do
+            psql -d compat -v ON_ERROR_STOP=1 -q -f "$m"
+          done
+          psql -d compat -v ON_ERROR_STOP=1 -At -f tests/client-images-db/regression.sql
       - name: Funzioni della galleria e del raccoglitore (node --test)
         run: |
           node --check client-images.js
           node --check client-dossier.js
-          node --test tests/client-images.test.cjs tests/client-dossier.test.cjs
+          node --test tests/client-images.test.cjs tests/client-dossier.test.cjs tests/client-media-function.test.cjs
       - name: Build the exact Vercel artifact
         env:
           VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
@@ -64,7 +80,7 @@ jobs:
           bash scripts/vercel-build-20261013.sh
           for f in _site/index.html _site/gestionale-v2/index.html _site/gestionale-v3/index.html; do
             test "$(grep -o 'id="optykerClientImagesJs"' "$f" | wc -l)" = 1 || { echo "::error::$f: galleria non presente una sola volta"; exit 1; }
-            grep -q 'client-dossier.js?v=20261221-images1' "$f" || { echo "::error::$f: raccoglitore senza la sezione Immagini"; exit 1; }
+            grep -q 'client-dossier.js?v=20261221-media1' "$f" || { echo "::error::$f: raccoglitore senza la sezione Galleria"; exit 1; }
           done
           cmp client-dossier.js _site/client-dossier.js
           ls _site/client-images.*.js
@@ -100,8 +116,9 @@ jobs:
           retention-days: 3
 
   live:
-    # Dopo la pubblicazione su main: optyker.it carica la galleria e l'API del database risponde (senza credenziali valide
-    # rifiuta la richiesta; l'utente di verifica non esiste, quindi nessun operatore reale accumula tentativi errati).
+    # Dopo la pubblicazione su main: optyker.it carica la galleria, l'API del database e la funzione dei video e file
+    # rispondono (senza credenziali valide rifiutano la richiesta; l'utente di verifica non esiste, quindi nessun operatore
+    # reale accumula tentativi errati).
     if: github.ref == 'refs/heads/main'
     needs: verify
     runs-on: ubuntu-24.04
@@ -115,8 +132,8 @@ jobs:
               test -n "$src" || { echo 'File della galleria non indicato nella pagina'; exit 1; }
               curl -fsSL "https://www.optyker.it${src}" -o module.js
               grep -q 'OPTYKER_CLIENT_IMAGES_20261221' module.js
-              grep -q "var VERSION = '20261221-images1'" module.js
-              grep -q 'client-dossier.js?v=20261221-images1' page.html
+              grep -q "var VERSION = '20261221-media1'" module.js
+              grep -q 'client-dossier.js?v=20261221-media1' page.html
               for alias in gestionale-v2/ gestionale-v3/; do
                 curl -fsSL "https://www.optyker.it/${alias}?v=${GITHUB_SHA}" | grep -q 'id="optykerClientImagesJs"' || { echo "$alias senza la galleria"; exit 1; }
               done
@@ -127,10 +144,15 @@ jobs:
                 https://whgziwaegjzqsgcntesr.supabase.co/rest/v1/rpc/optyker_client_images_api)
               test "$code" = 200 || { echo "API della galleria: HTTP $code"; cat api.json; exit 1; }
               grep -q '"auth" *: *false' api.json || { echo 'API della galleria: risposta inattesa'; cat api.json; exit 1; }
-              echo "optyker.it: galleria immagini pubblicata ($src), API attiva e protetta"
+              code=$(curl -s -o media.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+                --data '{"username":"VERIFICA PUBBLICAZIONE GALLERIA","password":"x","action":"open","payload":{}}' \
+                https://whgziwaegjzqsgcntesr.supabase.co/functions/v1/optyker-client-media)
+              test "$code" = 401 || { echo "Funzione dei video e file: HTTP $code"; cat media.json; exit 1; }
+              grep -q '"auth" *: *false' media.json || { echo 'Funzione dei video e file: risposta inattesa'; cat media.json; exit 1; }
+              echo "optyker.it: galleria pubblicata ($src), API e funzione dei video e file attive e protette"
               exit 0
             fi
             sleep 20
           done
-          echo 'optyker.it non carica ancora la galleria immagini' >&2
+          echo 'optyker.it non carica ancora la galleria' >&2
           exit 1

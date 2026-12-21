@@ -98,10 +98,12 @@ python scripts/apply_ddt_letterhead_20261215.py
 python scripts/apply_ddt_edit_20261215.py
 python scripts/check_desktop_html.py
 
-# Clienti 20261221: «Immagini» nella barra del cliente (tra Documenti e Chat): galleria di foto, referti e topografie
-# del cliente. Caricamento di una o più foto (sull'iPad anche «Scatta foto»), trascinamento o Ctrl+V; foto ridotte nella
-# pagina (lato lungo 2560 px, JPEG, senza EXIF) con la miniatura; immagine grande con frecce e scorrimento, nota, download
-# ed eliminazione con copia di recupero (API optyker_client_images_api, migrazione supabase/migrations/*_client_images.sql).
+# Clienti 20261221: «Galleria» nella barra del cliente (tra Documenti e Chat): immagini, video e file del cliente.
+# Caricamento di uno o più file (sull'iPad anche «Fotocamera»), trascinamento o Ctrl+V; filtri Tutto · Immagini · Video ·
+# File. Foto ridotte nella pagina (lato lungo 2560 px, JPEG, senza EXIF) nel database (optyker_client_images_api); video e
+# file fino a 50 MB nell'archivio privato optyker-client-media con indirizzi firmati (funzione optyker-client-media,
+# migrazioni supabase/migrations/*_client_images.sql e *_client_media.sql). Vista grande con frecce e scorrimento, video con
+# i comandi, PDF da aprire, nota, download ed eliminazione con copia di recupero.
 node --check client-images.js
 node --check client-dossier.js
 node --test tests/client-images.test.cjs

@@ -1,14 +1,19 @@
 /* OPTYKER_CLIENT_IMAGES_20261221
-   Clienti › Immagini: galleria di immagini del cliente (foto, referti, topografie, fondo oculare…).
-   Si apre dalla barra del cliente (Anagrafica · Schede cliente · Ordini · Documenti · Immagini · Chat).
-   «+ Carica immagini» sceglie una o più foto (sull'iPad anche «Scatta foto» con la fotocamera); le foto si
-   possono anche trascinare sulla galleria o incollare con Ctrl+V. Ogni foto è ridotta nella pagina prima
-   dell'invio (lato lungo al massimo 2560 px, JPEG, senza dati EXIF come la posizione GPS) insieme alla
-   miniatura da 400 px. Una miniatura si apre grande: frecce o scorrimento per le altre, clic per ingrandire,
-   Scarica, nota ed Elimina (con conferma). API optyker_client_images_api con le credenziali dell'operatore. */
+   Clienti › Galleria: immagini, video e file del cliente (foto, referti, topografie, fondo oculare, PDF…).
+   Si apre dalla barra del cliente (Anagrafica · Schede cliente · Ordini · Documenti · Galleria · Chat).
+   «+ Carica» sceglie uno o più file di qualsiasi tipo (sull'iPad anche «Fotocamera» per foto e video); si possono
+   anche trascinare sulla galleria o incollare con Ctrl+V. Filtri Tutto · Immagini · Video · File.
+   - Immagini: ridotte nella pagina (lato lungo al massimo 2560 px, JPEG, senza EXIF come la posizione GPS) con la
+     miniatura da 400 px; file nel database (API optyker_client_images_api con le credenziali dell'operatore).
+   - Video e file (fino a 50 MB l'uno): la funzione optyker-client-media controlla l'operatore e dà un indirizzo
+     firmato per inviarli direttamente all'archivio privato «optyker-client-media», con la barra di avanzamento;
+     per i video la pagina prepara anche un fotogramma come miniatura e ne legge la durata. Per vederli o
+     scaricarli la funzione dà indirizzi firmati validi un'ora. Programmi e pagine web non si caricano.
+   Una voce si apre grande: frecce o scorrimento per le altre, video con i comandi, documenti con «Apri» e
+   «Scarica», nota ed Elimina (con conferma). */
 (function (root) {
 'use strict';
-var VERSION = '20261221-images1';
+var VERSION = '20261221-media1';
 var THUMB_SIDE = 400;
 var MAX_BYTES = 4718592;      // 4,5 MB: sotto il limite di 5 MB dell'API
 var MAX_SOURCE = 62914560;    // 60 MB: file di partenza più grandi rifiutati prima di aprirli
@@ -16,6 +21,12 @@ var PAGE = 60;
 var FULL_CACHE = 6;
 var STEPS = [[2560, 0.86], [2560, 0.74], [1920, 0.72], [1440, 0.7]];
 var IMAGE_NAME = /\.(jpe?g|jfif|png|webp|gif|bmp|heic|heif|avif|tiff?)$/i;
+var MEDIA_MAX = 52428800;     // 50 MB per video e file (archivio Storage)
+var VIDEO_NAME = /\.(mp4|m4v|mov|qt|webm|mkv|avi|3gp|3g2|mts|m2ts|wmv|mpe?g|ogv)$/i;
+// Come optyker_private.client_media_blocked: programmi, script e pagine web.
+var BLOCKED_NAME = /\.(exe|msi|msp|bat|cmd|com|scr|pif|cpl|dll|sys|drv|ocx|vbs|vbe|js|jse|mjs|cjs|wsf|wsh|ws|ps1|psm1|psd1|sh|bash|zsh|csh|jar|apk|aab|ipa|app|dmg|pkg|deb|rpm|run|bin|html?|xhtml|shtml|mht|mhtml|svgz?|php|aspx?|jsp|cgi|pl|py|rb|hta|lnk|reg|msc|gadget|url|webloc|desktop|scf|inf|chm|appx|msix|xbap|application)$/i;
+var BLOCKED_TYPE = /^(text\/html|application\/xhtml\+xml|image\/svg\+xml|application\/javascript|text\/javascript|application\/x-msdownload|application\/x-msdos-program|application\/x-sh|application\/x-executable|application\/java-archive|application\/vnd\.android\.package-archive)$/i;
+var KINDS = [['', 'Tutto'], ['image', 'Immagini'], ['video', 'Video'], ['file', 'File']];
 
 function text(v) { return String(v == null ? '' : v); }
 function esc(v) {
@@ -30,6 +41,44 @@ function fitSize(w, h, max) {
 // Nota su una riga, come la salva l'API (al massimo 300 caratteri).
 function cleanNote(v) { return text(v).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300); }
 function isImageFile(f) { return !!f && (/^image\//i.test(text(f.type)) || IMAGE_NAME.test(text(f.name))); }
+// Tipo di caricamento: immagine (ridotta nella pagina), video o file (archivio).
+function kindOf(f) {
+  var t = text(f && f.type).toLowerCase(), n = text(f && f.name);
+  if (/^video\//.test(t) || (!/^image\//.test(t) && VIDEO_NAME.test(n))) return 'video';
+  if ((/^image\//.test(t) && !/svg/.test(t)) || (!t && IMAGE_NAME.test(n))) return 'image';
+  return 'file';
+}
+function isBlocked(f) { return BLOCKED_NAME.test(text(f && f.name)) || BLOCKED_TYPE.test(text(f && f.type)); }
+function fileExt(name) { var m = /\.([A-Za-z0-9]{1,8})$/.exec(text(name)); return m ? m[1].toLowerCase() : ''; }
+// Sigla per la casella di un file: PDF, DOCX, XLSX…
+function extLabel(it) {
+  var e = fileExt(it && it.file_name), t = text(it && it.mime_type).toLowerCase();
+  if (e) return e.toUpperCase().slice(0, 5);
+  if (t === 'application/pdf') return 'PDF';
+  if (/^video\//.test(t)) return 'VIDEO';
+  if (/^image\//.test(t)) return 'IMG';
+  return 'FILE';
+}
+// Si apre nel browser (nuova scheda) invece di essere solo scaricato.
+function opensInBrowser(it) {
+  var t = text(it && it.mime_type).toLowerCase(), e = fileExt(it && it.file_name);
+  return t === 'application/pdf' || e === 'pdf' || /^text\/plain/.test(t) || e === 'txt' || /^(image\/(jpeg|png|gif|webp|bmp)|audio\/|video\/)/.test(t);
+}
+function durationLabel(sec) {
+  var s = Math.round(+sec || 0);
+  if (!(s > 0)) return '';
+  var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  return (h ? h + ':' + pad(m) : String(m)) + ':' + pad(x);
+}
+// «3 immagini · 1 video · 2 file» dai conteggi per tipo.
+function countsLabel(c) {
+  c = c || {};
+  var out = [], n;
+  if ((n = +c.image || 0)) out.push(n + (n === 1 ? ' immagine' : ' immagini'));
+  if ((n = +c.video || 0)) out.push(n + ' video');
+  if ((n = +c.file || 0)) out.push(n + ' file');
+  return out.join(' · ');
+}
 function asDate(v) { if (!v) return null; var d = new Date(v); return isNaN(d.getTime()) ? null : d; }
 function pad(n) { return (n < 10 ? '0' : '') + n; }
 function dayKey(v) { var d = asDate(v); return d ? d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) : ''; }
@@ -85,17 +134,33 @@ function apiError(status, x) {
   return text(x && (x.error || x.message)) || ('Errore del server (' + status + ').');
 }
 
+// Messaggio per l'operatore dalla risposta della funzione dei video e file.
+function mediaError(status, x) {
+  if (status === 404 && !(x && x.ok === false)) return 'Video e file non sono ancora attivi sul server: riprova tra qualche minuto.';
+  if (x && x.auth === false) return 'Accesso non riuscito (' + (text(x.error) || 'credenziali non valide') + '): esci e accedi di nuovo.';
+  return text(x && (x.error || x.message)) || ('Errore del server (' + status + ').');
+}
+// Messaggio per l'operatore quando l'archivio rifiuta l'invio del file.
+function storageError(status, body) {
+  if (status === 413 || /maximum allowed size|too large|payload/i.test(text(body))) return 'File troppo grande per l’archivio: massimo 50 MB.';
+  if (status === 400 && /mime type|not supported/i.test(text(body))) return 'L’archivio non accetta questo tipo di file.';
+  if (status === 0) return 'Connessione interrotta durante l’invio: riprova.';
+  return 'Invio all’archivio non riuscito (' + status + '): riprova.';
+}
+
 var helpers = { VERSION: VERSION, fitSize: fitSize, cleanNote: cleanNote, isImageFile: isImageFile, dayKey: dayKey,
   dayLabel: dayLabel, groupByDay: groupByDay, sortItems: sortItems, mergeItems: mergeItems, sizeLabel: sizeLabel,
-  downloadName: downloadName, apiError: apiError, esc: esc };
+  downloadName: downloadName, apiError: apiError, esc: esc, kindOf: kindOf, isBlocked: isBlocked, fileExt: fileExt,
+  extLabel: extLabel, opensInBrowser: opensInBrowser, durationLabel: durationLabel, countsLabel: countsLabel,
+  mediaError: mediaError, storageError: storageError, MEDIA_MAX: MEDIA_MAX };
 if (typeof module !== 'undefined' && module.exports) module.exports = helpers;
 if (!root || !root.document || root.OPTYKER_CLIENT_IMAGES) return;
 
 var doc = root.document;
 var S = {
   cid: '', user: '', host: null,
-  items: [], total: 0, loaded: false, loading: false, error: '', loadSeq: 0,
-  thumbs: {}, full: [], fullPending: {},
+  items: [], total: 0, loaded: false, loading: false, error: '', loadSeq: 0, filter: '', counts: {},
+  thumbs: {}, full: [], fullPending: {}, links: {}, linkPending: {}, progressTimer: 0,
   uploads: [], uploading: false, upSeq: 0, clearTimer: 0,
   viewer: null, inputs: null, drag: 0
 };
@@ -128,6 +193,93 @@ function rpc(action, payload, ms) {
     if (e && e.name === 'AbortError') throw new Error('Il server non ha risposto in tempo: aggiorna la galleria e riprova.');
     throw new Error('Connessione non riuscita: controlla Internet e riprova.');
   }).then(function (d) { clearTimeout(timer); return d; }, function (e) { clearTimeout(timer); throw e; });
+}
+
+// Funzione optyker-client-media: video e file nell'archivio privato.
+function mediaApi(action, payload, ms) {
+  var c = cloud();
+  if (!logged()) return Promise.reject(new Error('Sessione operatore non disponibile: accedi di nuovo.'));
+  var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  var timer = setTimeout(function () { if (ctl) ctl.abort(); }, ms || 30000);
+  return fetch(c.root + '/functions/v1/optyker-client-media', {
+    method: 'POST', cache: 'no-store', signal: ctl ? ctl.signal : undefined,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: text(c.username), password: text(c.password), action: action, payload: payload || {} })
+  }).then(function (r) {
+    return r.json().catch(function () { return null; }).then(function (x) {
+      if (!r.ok || !x || x.ok !== true) { var e = new Error(mediaError(r.status, x)); e.retry = !!(x && x.retry); throw e; }
+      return x.data;
+    });
+  }, function (e) {
+    if (e && e.name === 'AbortError') throw new Error('Il server non ha risposto in tempo: riprova.');
+    throw new Error('Connessione non riuscita: controlla Internet e riprova.');
+  }).then(function (d) { clearTimeout(timer); return d; }, function (e) { clearTimeout(timer); throw e; });
+}
+// Invio diretto all'archivio con l'indirizzo firmato (come uploadToSignedUrl di supabase-js), con l'avanzamento.
+function putFile(url, file, name, onProgress) {
+  return new Promise(function (resolve, reject) {
+    var c = cloud(), xhr = new XMLHttpRequest(), fd = new FormData();
+    fd.append('cacheControl', '3600');
+    fd.append('', file, name || 'file');
+    xhr.open('PUT', url);
+    if (c.key) xhr.setRequestHeader('apikey', c.key);
+    xhr.setRequestHeader('x-upsert', 'false');
+    xhr.timeout = 30 * 60 * 1000;
+    if (xhr.upload) xhr.upload.onprogress = function (e) { if (e.lengthComputable && e.total) onProgress(e.loaded / e.total); };
+    xhr.onload = function () { if (xhr.status >= 200 && xhr.status < 300) { onProgress(1); resolve(); } else reject(new Error(storageError(xhr.status, xhr.responseText))); };
+    xhr.onerror = function () { reject(new Error(storageError(0, ''))); };
+    xhr.ontimeout = function () { reject(new Error('Invio troppo lento: riprova con una connessione migliore.')); };
+    xhr.send(fd);
+  });
+}
+// Durata, dimensioni e un fotogramma (miniatura) di un video scelto; mai un errore: senza dati la casella ha l'icona.
+function videoInfo(file) {
+  return new Promise(function (resolve) {
+    var url = URL.createObjectURL(file), v = doc.createElement('video'), done = false, timer = 0;
+    var finish = function (info) {
+      if (done) return;
+      done = true; clearTimeout(timer);
+      try { v.removeAttribute('src'); v.load(); } catch (e) { /* già chiuso */ }
+      URL.revokeObjectURL(url);
+      resolve(info || {});
+    };
+    timer = setTimeout(function () { finish({ duration: isFinite(v.duration) ? v.duration : null, width: v.videoWidth || null, height: v.videoHeight || null }); }, 12000);
+    v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.preload = 'auto';
+    v.onerror = function () { finish({}); };
+    v.onloadeddata = function () {
+      v.onloadeddata = null;
+      var dur = isFinite(v.duration) && v.duration > 0 ? v.duration : null;
+      var grab = function () {
+        var w = v.videoWidth, h = v.videoHeight, info = { duration: dur, width: w || null, height: h || null };
+        if (!w || !h) { finish(info); return; }
+        var s = fitSize(w, h, THUMB_SIDE), cv = doc.createElement('canvas');
+        cv.width = s.width; cv.height = s.height;
+        try { cv.getContext('2d').drawImage(v, 0, 0, s.width, s.height); } catch (e) { finish(info); return; }
+        cv.toBlob(function (b) { cv.width = 0; cv.height = 0; if (b && b.size) info.thumbBlob = b; finish(info); }, 'image/jpeg', 0.72);
+      };
+      var at = dur ? Math.min(1, dur / 3) : 0;
+      if (at > 0.05) { v.onseeked = function () { v.onseeked = null; grab(); }; try { v.currentTime = at; } catch (e) { grab(); } }
+      else grab();
+    };
+    v.src = url;
+  });
+}
+function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+// Indirizzi firmati per vedere e scaricare un video o un file (validi un'ora: tenuti 50 minuti).
+function freshLink(id) { var l = S.links[id]; return l && Date.now() - l.at < 50 * 60 * 1000 ? l : null; }
+function mediaLink(it) {
+  var id = it.id, cid = S.cid, have = freshLink(id);
+  if (have) return Promise.resolve(have);
+  if (S.linkPending[id]) return S.linkPending[id];
+  var p = mediaApi('open', { client_id: cid, id: id }, 30000).then(function (d) {
+    if (cid !== S.cid) throw new Error('Il cliente è cambiato.');
+    S.links[id] = { url: text(d && d.url), download_url: text(d && d.download_url), at: Date.now() };
+    return S.links[id];
+  });
+  S.linkPending[id] = p;
+  var done = function () { if (S.linkPending[id] === p) delete S.linkPending[id]; };
+  p.then(done, done);
+  return p;
 }
 
 /* ---------- Byte, miniature e immagini intere ---------- */
@@ -185,12 +337,12 @@ function fullImage(it) {
 function forget() {
   Object.keys(S.thumbs).forEach(function (k) { if (S.thumbs[k]) URL.revokeObjectURL(S.thumbs[k]); });
   S.full.forEach(function (e) { URL.revokeObjectURL(e.url); });
-  S.thumbs = {}; S.full = []; S.fullPending = {};
+  S.thumbs = {}; S.full = []; S.fullPending = {}; S.links = {}; S.linkPending = {};
 }
 function reset(cid) {
   closeViewer();
   forget();
-  S.items = []; S.total = 0; S.loaded = false; S.loading = false; S.error = ''; S.loadSeq++;
+  S.items = []; S.total = 0; S.loaded = false; S.loading = false; S.error = ''; S.loadSeq++; S.filter = ''; S.counts = {};
   S.cid = text(cid); S.user = text(cloud().username);
 }
 
@@ -199,24 +351,26 @@ function load(more) {
   if (!logged() || !S.cid || S.loading) return;
   var cid = S.cid, seq = ++S.loadSeq, offset = more ? S.items.length : 0, started = Date.now();
   S.loading = true; S.error = ''; render();
-  rpc('list', { client_id: cid, offset: offset, limit: PAGE }, 45000).then(function (d) {
-    if (seq !== S.loadSeq || cid !== S.cid) return;
+  var kind = S.filter;
+  rpc('list', { client_id: cid, offset: offset, limit: PAGE, kind: kind || null }, 45000).then(function (d) {
+    if (seq !== S.loadSeq || cid !== S.cid || kind !== S.filter) return;
+    S.counts = d && d.counts && typeof d.counts === 'object' ? d.counts : {};
     var items = Array.isArray(d && d.items) ? d.items : [];
     items.forEach(thumbUrl);
     if (more) S.items = mergeItems(S.items, items);
     else {
       // Le foto caricate mentre l'elenco era in viaggio restano visibili.
-      var recent = S.items.filter(function (it) { return it._addedAt && it._addedAt >= started; });
+      var recent = S.items.filter(function (it) { return it._addedAt && it._addedAt >= started && (!kind || it.kind === kind); });
       S.items = mergeItems(recent, items);
       var keep = {};
       S.items.forEach(function (it) { keep[it.id] = 1; });
-      Object.keys(S.thumbs).forEach(function (k) { if (!keep[k]) { if (S.thumbs[k]) URL.revokeObjectURL(S.thumbs[k]); delete S.thumbs[k]; } });
+      if (!kind) Object.keys(S.thumbs).forEach(function (k) { if (!keep[k]) { if (S.thumbs[k]) URL.revokeObjectURL(S.thumbs[k]); delete S.thumbs[k]; } });
     }
     S.total = Math.max(+(d && d.total) || 0, S.items.length);
     S.loaded = true;
   }, function (e) {
     if (seq !== S.loadSeq || cid !== S.cid) return;
-    S.error = text(e && e.message) || 'Caricamento delle immagini non riuscito.';
+    S.error = text(e && e.message) || 'Caricamento della galleria non riuscito.';
   }).then(function () {
     if (seq !== S.loadSeq) return;
     S.loading = false; render();
@@ -231,9 +385,9 @@ function loadImage(file) {
     img.onload = function () { resolve({ img: img, url: url }); };
     img.onerror = function () {
       URL.revokeObjectURL(url);
-      reject(new Error(/\.(heic|heif)$/i.test(text(file.name)) || /hei[cf]/i.test(text(file.type))
-        ? 'Foto HEIC non leggibile da questo browser: salvala in JPG oppure caricala dall’iPad.'
-        : 'Immagine non leggibile: usa una foto JPG o PNG.'));
+      var e = new Error('Immagine non leggibile da questo browser.');
+      e.undecodable = true; // la si carica come file, così com'è
+      reject(e);
     };
     img.src = url;
   });
@@ -283,10 +437,13 @@ function enqueue(list, cid) {
   if (!list.length || !cid) return;
   if (S.clearTimer) { clearTimeout(S.clearTimer); S.clearTimer = 0; }
   list.forEach(function (f) {
-    var ok = isImageFile(f), big = ok && f.size > MAX_SOURCE;
-    S.uploads.push({ id: ++S.upSeq, cid: cid, name: text(f && f.name) || 'Immagine', file: ok && !big ? f : null,
-      state: ok && !big ? 'waiting' : 'error',
-      error: !ok ? 'Non è un’immagine: scegli foto JPG, PNG, HEIC o simili.' : big ? 'File troppo grande (oltre 60 MB).' : '' });
+    var kind = kindOf(f), size = +(f && f.size) || 0, why = '';
+    if (isBlocked(f)) why = 'Questo tipo di file non si può caricare (programmi, script e pagine web).';
+    else if (!size) why = 'File vuoto.';
+    else if (kind === 'image' ? size > MAX_SOURCE : size > MEDIA_MAX)
+      why = kind === 'image' ? 'File troppo grande (oltre 60 MB).' : 'File troppo grande: massimo 50 MB' + (kind === 'video' ? ' (registra un video più corto).' : '.');
+    S.uploads.push({ id: ++S.upSeq, cid: cid, kind: kind, name: text(f && f.name) || (kind === 'video' ? 'Video' : kind === 'image' ? 'Immagine' : 'File'),
+      file: why ? null : f, state: why ? 'error' : 'waiting', error: why, phase: '', progress: 0 });
   });
   render();
   pump();
@@ -296,31 +453,99 @@ function pump() {
   var u = null;
   for (var i = 0; i < S.uploads.length; i++) if (S.uploads[i].state === 'waiting') { u = S.uploads[i]; break; }
   if (!u) { scheduleClear(); render(); return; }
-  S.uploading = true; u.state = 'working'; render();
-  var ready = null;
-  prepare(u.file).then(function (p) {
-    ready = p;
-    return rpc('upload', { client_id: u.cid, file_name: u.name, data_base64: p.data_base64, thumb_base64: p.thumb_base64,
-      width: p.width, height: p.height }, 120000);
-  }, function (e) {
-    u.file = null; // foto che il browser non sa leggere: riprovare non serve
-    throw e;
-  }).then(function (item) {
+  S.uploading = true; u.state = 'working'; u.phase = ''; u.progress = 0; render();
+  (u.kind === 'image' ? uploadImage(u) : uploadMedia(u)).then(function (res) {
     u.state = 'done'; u.file = null;
-    added(item, ready);
+    added(res.item, res.prepared);
   }, function (e) {
     u.state = 'error'; u.error = text(e && e.message) || 'Caricamento non riuscito.';
+    if (e && e.final) u.file = null; // riprovare non serve
   }).then(function () {
-    ready = null; S.uploading = false; pump();
+    S.uploading = false; pump();
   });
+}
+function final(message) { var e = new Error(message); e.final = true; return e; }
+// Immagine: ridotta nella pagina e salvata nel database; se il browser non la sa leggere (HEIC sul PC) va
+// nell'archivio come file, così com'è.
+function uploadImage(u) {
+  return prepare(u.file).then(function (p) {
+    return rpc('upload', { client_id: u.cid, file_name: u.name, data_base64: p.data_base64, thumb_base64: p.thumb_base64,
+      width: p.width, height: p.height }, 120000).then(function (item) { return { item: item, prepared: p }; });
+  }, function (e) {
+    if (e && e.undecodable) {
+      if (u.file.size > MEDIA_MAX) throw final('Immagine non leggibile da questo browser e troppo grande per l’archivio (massimo 50 MB).');
+      u.kind = 'file';
+      return uploadMedia(u);
+    }
+    throw final(text(e && e.message) || 'Immagine non leggibile.');
+  });
+}
+// Video e file: preparazione (operatore e cliente controllati), invio diretto all'archivio, conferma.
+function uploadMedia(u) {
+  var f = u.file, cid = u.cid, created = null, info = {};
+  u.phase = 'prepare'; render();
+  return (u.kind === 'video' ? videoInfo(f) : Promise.resolve({})).then(function (x) {
+    info = x || {};
+    return info.thumbBlob ? toBase64(info.thumbBlob) : '';
+  }).then(function (thumb) {
+    return mediaApi('prepare', { client_id: cid, kind: u.kind, file_name: u.name, mime_type: text(f.type), size_bytes: f.size,
+      width: info.width || null, height: info.height || null, duration: info.duration || null, thumb_base64: thumb || null }, 30000);
+  }).then(function (d) {
+    created = d && d.item;
+    if (!created || !created.id || !d.upload_url) throw new Error('Risposta del server non valida: riprova.');
+    u.phase = 'send'; u.progress = 0; render();
+    return putFile(d.upload_url, f, u.name, function (p) { u.progress = p; progressSoon(); });
+  }).then(function () {
+    u.phase = 'finish'; render();
+    return finishMedia(cid, created.id, 2);
+  }).then(function (item) {
+    return { item: item, prepared: { thumbBlob: info.thumbBlob || null } };
+  }, function (e) {
+    if (created && created.id) mediaApi('abort', { client_id: cid, id: created.id }, 30000).then(null, function () {});
+    throw e;
+  });
+}
+function finishMedia(cid, id, tries) {
+  return mediaApi('finish', { client_id: cid, id: id }, 30000).then(null, function (e) {
+    if (e && e.retry && tries > 0) return wait(1500).then(function () { return finishMedia(cid, id, tries - 1); });
+    throw e;
+  });
+}
+// Avanzamento dell'invio: aggiorna solo le righe dei caricamenti, senza ridisegnare la galleria.
+function progressSoon() {
+  if (S.progressTimer) return;
+  S.progressTimer = setTimeout(function () {
+    S.progressTimer = 0;
+    if (!S.host || !S.host.isConnected) return;
+    S.uploads.forEach(function (u) {
+      var row = S.host.querySelector('[data-ci-up="' + u.id + '"]');
+      if (!row || u.state !== 'working') return;
+      var st = row.querySelector('.ciUpState'), bar = row.querySelector('.ciUpBar i');
+      if (st) st.textContent = upState(u);
+      if (bar) bar.style.width = Math.round((u.progress || 0) * 100) + '%';
+    });
+  }, 200);
+}
+function upState(u) {
+  if (u.state === 'error') return u.error;
+  if (u.state === 'done') return 'Caricato';
+  if (u.state === 'waiting') return 'In attesa';
+  if (u.kind === 'image') return 'Riduzione e invio…';
+  if (u.phase === 'send') return 'Invio ' + Math.round((u.progress || 0) * 100) + '%';
+  if (u.phase === 'finish') return 'Verifica…';
+  return u.kind === 'video' ? 'Preparazione del video…' : 'Preparazione…';
 }
 function added(item, p) {
   if (!item || !item.id || text(item.client_id) !== S.cid) return;
+  var kind = text(item.kind) || 'image';
+  item.kind = kind;
   if (p && p.thumbBlob && !S.thumbs[item.id]) S.thumbs[item.id] = URL.createObjectURL(p.thumbBlob);
   thumbUrl(item);
   if (p && p.mainBlob) rememberFull(item.id, URL.createObjectURL(p.mainBlob));
   item._addedAt = Date.now();
-  if (!findItem(item.id)) { S.items = mergeItems(S.items, [item]); S.total += 1; }
+  if (findItem(item.id)) return;
+  S.counts[kind] = (+S.counts[kind] || 0) + 1;
+  if (!S.filter || S.filter === kind) { S.items = mergeItems(S.items, [item]); S.total += 1; }
 }
 // Finiti i caricamenti senza errori, l'elenco «Caricate» sparisce da solo.
 function scheduleClear() {
@@ -348,14 +573,14 @@ function inputs() {
   wrap.style.cssText = 'position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden;opacity:0';
   var make = function (camera) {
     var inp = doc.createElement('input');
-    inp.type = 'file'; inp.accept = 'image/*'; inp.tabIndex = -1;
-    if (camera) inp.setAttribute('capture', 'environment'); else inp.multiple = true;
+    inp.type = 'file'; inp.tabIndex = -1;
+    if (camera) { inp.accept = 'image/*,video/*'; inp.setAttribute('capture', 'environment'); } else inp.multiple = true;
     inp.addEventListener('change', function () {
       var list = Array.prototype.slice.call(inp.files || []), cid = text(inp.getAttribute('data-cid'));
       inp.value = '';
       if (!list.length) return;
       if (!cid || cid !== S.cid || !logged()) {
-        root.alert('Il cliente è cambiato mentre sceglievi le immagini: non sono state caricate. Riprova dal cliente giusto.');
+        root.alert('Il cliente è cambiato mentre sceglievi i file: non sono stati caricati. Riprova dal cliente giusto.');
         return;
       }
       enqueue(list, cid);
@@ -386,7 +611,6 @@ function onPaste(e) {
   if (!list.length && cd && cd.items) {
     for (var i = 0; i < cd.items.length; i++) if (cd.items[i].kind === 'file') { var f = cd.items[i].getAsFile(); if (f) list.push(f); }
   }
-  list = list.filter(isImageFile);
   if (!list.length) return;
   e.preventDefault();
   enqueue(list, S.cid);
@@ -394,11 +618,16 @@ function onPaste(e) {
 
 /* ---------- Galleria ---------- */
 function tileHTML(it) {
-  var url = thumbUrl(it), when = dateIt(it.created_at), at = timeIt(it.created_at);
-  var label = 'Apri l’immagine del ' + when + (at ? ' alle ' + at : '') + (it.note ? '. Nota: ' + it.note : '');
-  return '<button type="button" class="ciTile" data-ci-open="' + esc(it.id) + '" aria-label="' + esc(label) + '">' +
-    (url ? '<img src="' + esc(url) + '" alt="" loading="lazy" decoding="async">' : '<span class="ciNoThumb">Anteprima non disponibile</span>') +
-    '<span class="ciTileMeta"><b>' + esc(at) + '</b>' + (it.note ? '<span>' + esc(it.note) + '</span>' : '') + '</span></button>';
+  var kind = it.kind || 'image', url = kind === 'file' ? '' : thumbUrl(it), when = dateIt(it.created_at), at = timeIt(it.created_at);
+  var what = kind === 'video' ? 'il video' : kind === 'file' ? 'il file ' + text(it.file_name) : 'l’immagine';
+  var label = 'Apri ' + what + ' del ' + when + (at ? ' alle ' + at : '') + (it.note ? '. Nota: ' + it.note : '');
+  var body = url ? '<img src="' + esc(url) + '" alt="" loading="lazy" decoding="async">'
+    : kind === 'video' ? '<span class="ciTileIcon ciTileVideoIcon" aria-hidden="true">▶</span><span class="ciTileName">' + esc(it.file_name) + '</span>'
+    : kind === 'file' ? '<span class="ciTileIcon" aria-hidden="true">' + esc(extLabel(it)) + '</span><span class="ciTileName">' + esc(it.file_name) + '</span>'
+    : '<span class="ciNoThumb">Anteprima non disponibile</span>';
+  var badge = kind === 'video' ? '<span class="ciTileBadge" aria-hidden="true">▶' + (durationLabel(it.duration_seconds) ? ' ' + esc(durationLabel(it.duration_seconds)) : '') + '</span>' : '';
+  return '<button type="button" class="ciTile ciTile-' + kind + (url ? ' ciTileThumb' : '') + '" data-ci-open="' + esc(it.id) + '" aria-label="' + esc(label) + '">' +
+    body + badge + '<span class="ciTileMeta"><b>' + esc(at) + '</b>' + (it.note ? '<span>' + esc(it.note) + '</span>' : '') + '</span></button>';
 }
 function uploadsHTML() {
   var mine = S.uploads.filter(function (u) { return u.cid === S.cid; });
@@ -406,43 +635,52 @@ function uploadsHTML() {
   var count = function (st) { return mine.filter(function (u) { return u.state === st; }).length; };
   var active = count('waiting') + count('working'), done = count('done'), failed = count('error');
   var title = active ? 'Caricamento ' + Math.min(mine.length, done + failed + 1) + ' di ' + mine.length + '…'
-    : failed ? (done ? done + (done === 1 ? ' caricata, ' : ' caricate, ') : '') + failed + (failed === 1 ? ' non caricata' : ' non caricate')
-    : (done === 1 ? 'Immagine caricata' : done + ' immagini caricate');
-  var state = { waiting: 'In attesa', working: 'Riduzione e invio…', done: 'Caricata' };
+    : failed ? (done ? done + (done === 1 ? ' caricato, ' : ' caricati, ') : '') + failed + (failed === 1 ? ' non caricato' : ' non caricati')
+    : (done === 1 ? 'File caricato' : done + ' file caricati');
   return '<section class="ciUploads' + (failed && !active ? ' ciUploadsError' : '') + '" aria-live="polite"><header><strong>' + esc(title) + '</strong>' +
     (active ? '' : btn('Chiudi', 'data-ci-clear-uploads')) + '</header><ul>' + mine.map(function (u) {
-      return '<li class="ciUp ciUp-' + u.state + '"><span class="ciUpName">' + esc(u.name) + '</span><span class="ciUpState">' +
-        esc(u.state === 'error' ? u.error : state[u.state]) + '</span>' +
+      var bar = u.state === 'working' && u.kind !== 'image' && u.phase === 'send';
+      return '<li class="ciUp ciUp-' + u.state + '" data-ci-up="' + u.id + '"><span class="ciUpName">' + esc(u.name) + '</span>' +
+        (bar ? '<span class="ciUpBar" aria-hidden="true"><i style="width:' + Math.round((u.progress || 0) * 100) + '%"></i></span>' : '') +
+        '<span class="ciUpState">' + esc(upState(u)) + '</span>' +
         (u.state === 'error' && u.file ? btn('Riprova', 'data-ci-retry="' + u.id + '"') : '') + '</li>';
     }).join('') + '</ul></section>';
 }
 function galleryHTML() {
-  var who = clientLabel(), touch = coarse();
-  var sub = !S.loaded ? (S.loading ? 'Caricamento delle immagini…' : '')
-    : S.total ? S.total + (S.total === 1 ? ' immagine' : ' immagini') + ' · dalla più recente' : 'Nessuna immagine';
-  var h = '<section class="ciGallery" aria-label="Galleria immagini del cliente"><header class="ciHead"><div><h2>Galleria immagini</h2><p>' +
-    esc(sub) + (touch ? '' : '<span class="ciHint">' + (sub ? ' · ' : '') + 'trascina qui le foto o incollale con Ctrl+V</span>') +
+  var who = clientLabel(), touch = coarse(), all = countsLabel(S.counts);
+  var sub = !S.loaded ? (S.loading ? 'Caricamento della galleria…' : '') : all || 'Galleria vuota';
+  var h = '<section class="ciGallery" aria-label="Galleria del cliente: immagini, video e file"><header class="ciHead"><div><h2>Galleria</h2><p>' +
+    esc(sub) + (touch ? '' : '<span class="ciHint">' + (sub ? ' · ' : '') + 'trascina qui foto, video e file o incollali con Ctrl+V</span>') +
     '</p></div><div class="ciActions">' + btn(S.loading ? 'Aggiornamento…' : 'Aggiorna', 'data-ci-refresh' + (S.loading ? ' disabled' : '')) +
-    (touch ? btn('Scatta foto', 'data-ci-camera') : '') + btn('+ Carica immagini', 'data-ci-pick', 'ciPrimary') + '</div></header>';
+    (touch ? btn('Fotocamera', 'data-ci-camera') : '') + btn('+ Carica', 'data-ci-pick', 'ciPrimary') + '</div></header>';
+  if (S.loaded && (all || S.filter)) {
+    h += '<div class="ciFilters" role="group" aria-label="Mostra">' + KINDS.map(function (k) {
+      var n = k[0] ? +S.counts[k[0]] || 0 : ['image', 'video', 'file'].reduce(function (a, x) { return a + (+S.counts[x] || 0); }, 0);
+      return btn(esc(k[1]) + ' <small>' + n + '</small>', 'data-ci-filter="' + k[0] + '" aria-pressed="' + (S.filter === k[0]) + '"', S.filter === k[0] ? 'ciOn' : '');
+    }).join('') + '</div>';
+  }
   h += uploadsHTML();
   if (S.error) h += '<p class="ciError" role="alert">' + esc(S.error) + '</p>';
   if (!S.loaded) {
-    if (S.loading) h += '<p class="ciStatus" role="status">Caricamento delle immagini…</p>';
+    if (S.loading) h += '<p class="ciStatus" role="status">Caricamento della galleria…</p>';
   } else if (!S.items.length) {
-    h += '<div class="ciEmpty"><strong>Nessuna immagine' + (who ? ' per ' + esc(who) : '') + '.</strong><p>Carica foto, referti, topografie o immagini del fondo oculare con «+ Carica immagini»' +
-      (touch ? ' oppure scattale con «Scatta foto».' : ', oppure trascinale qui.') + '</p></div>';
+    h += S.filter
+      ? '<div class="ciEmpty"><strong>Nessun elemento di questo tipo' + (who ? ' per ' + esc(who) : '') + '.</strong></div>'
+      : '<div class="ciEmpty"><strong>Galleria vuota' + (who ? ' per ' + esc(who) : '') + '.</strong><p>Carica foto, video (fino a 50 MB) e documenti come PDF o referti con «+ Carica»' +
+        (touch ? ', oppure usa «Fotocamera».' : ', oppure trascinali qui.') + '</p></div>';
   } else {
     groupByDay(S.items).forEach(function (g) {
       h += '<section class="ciDay"><h3>' + esc(g.label) + ' <small>' + g.items.length + '</small></h3><div class="ciGrid">' + g.items.map(tileHTML).join('') + '</div></section>';
     });
-    if (S.items.length < S.total) h += '<div class="ciMore">' + btn(S.loading ? 'Caricamento…' : 'Mostra altre ' + (S.total - S.items.length), 'data-ci-more' + (S.loading ? ' disabled' : '')) + '</div>';
+    if (S.items.length < S.total) h += '<div class="ciMore">' + btn(S.loading ? 'Caricamento…' : 'Mostra altri ' + (S.total - S.items.length), 'data-ci-more' + (S.loading ? ' disabled' : '')) + '</div>';
   }
-  return h + '<div class="ciDrop" aria-hidden="true"><span>Rilascia qui le immagini per caricarle</span></div></section>';
+  return h + '<div class="ciDrop" aria-hidden="true"><span>Rilascia qui per caricare</span></div></section>';
 }
 function render() {
   var host = S.host;
   if (!host || !host.isConnected) return;
   var active = doc.activeElement, again = active && host.contains(active) ? (active.getAttribute('data-ci-open') ? '[data-ci-open="' + active.getAttribute('data-ci-open') + '"]'
+    : active.hasAttribute('data-ci-filter') ? '[data-ci-filter="' + active.getAttribute('data-ci-filter') + '"]'
     : ['data-ci-pick', 'data-ci-camera', 'data-ci-refresh', 'data-ci-more'].filter(function (a) { return active.hasAttribute(a); }).map(function (a) { return '[' + a + ']'; })[0]) : '';
   host.innerHTML = galleryHTML();
   var q = function (s) { return host.querySelector(s); };
@@ -451,6 +689,7 @@ function render() {
   if (q('[data-ci-refresh]')) q('[data-ci-refresh]').onclick = function () { load(false); };
   if (q('[data-ci-more]')) q('[data-ci-more]').onclick = function () { load(true); };
   if (q('[data-ci-clear-uploads]')) q('[data-ci-clear-uploads]').onclick = clearUploads;
+  Array.prototype.forEach.call(host.querySelectorAll('[data-ci-filter]'), function (b) { b.onclick = function () { setFilter(b.getAttribute('data-ci-filter')); }; });
   Array.prototype.forEach.call(host.querySelectorAll('[data-ci-open]'), function (b) { b.onclick = function () { openViewer(b.getAttribute('data-ci-open')); }; });
   Array.prototype.forEach.call(host.querySelectorAll('[data-ci-retry]'), function (b) { b.onclick = function () { retry(+b.getAttribute('data-ci-retry')); }; });
   // Miniatura illeggibile: al posto dell'icona dell'immagine rotta, una scritta.
@@ -479,6 +718,12 @@ function bindDrop(host) {
     if (logged() && S.cid) enqueue(filesFrom(e.dataTransfer.files), S.cid);
   });
 }
+function setFilter(k) {
+  if (S.filter === k || !S.cid) return;
+  S.filter = k; S.items = []; S.total = 0; S.loaded = false; S.loading = false; S.error = ''; S.loadSeq++;
+  render();
+  load(false);
+}
 // Chiamata dal raccoglitore del cliente (client-dossier.js) quando apre la sezione Immagini.
 function mount(host, cid) {
   if (!host) return;
@@ -492,44 +737,86 @@ function mount(host, cid) {
 }
 
 /* ---------- Immagine grande ---------- */
+function imageStage(v, it) {
+  var full = cachedFull(it.id), src = full || thumbUrl(it);
+  return (src && !v.broken ? '<img class="ciVImg' + (full ? '' : ' ciVBlur') + '" src="' + esc(src) + '" alt="' + esc('Immagine del ' + dateIt(it.created_at) + (it.note ? ': ' + it.note : '')) + '"' +
+      (full ? ' title="' + (v.zoom ? 'Clic per adattare allo schermo' : 'Clic per vedere a grandezza reale') + '"' : '') + '>' : '') +
+    (v.broken ? '<p class="ciVError" role="alert">Questo browser non riesce a mostrare l’immagine: scaricala con «Scarica».</p>' : '') +
+    (!full && !v.error ? '<p class="ciVLoading" role="status">Caricamento dell’immagine…</p>' : '');
+}
+function videoStage(v, it) {
+  var link = freshLink(it.id), poster = thumbUrl(it);
+  if (link && !v.broken) return '<video class="ciVVideo" data-ci-for="' + esc(it.id) + '" controls playsinline preload="metadata" src="' + esc(link.url) + '"' + (poster ? ' poster="' + esc(poster) + '"' : '') + '></video>';
+  return (poster ? '<img class="ciVImg ciVBlur" src="' + esc(poster) + '" alt="">' : '') +
+    (v.broken ? '<p class="ciVError" role="alert">Questo browser non riesce a riprodurre il video: scaricalo con «Scarica».</p>'
+      : !v.error ? '<p class="ciVLoading" role="status">Caricamento del video…</p>' : '');
+}
+function fileStage(v, it) {
+  var link = freshLink(it.id), who = clientLabel();
+  return '<div class="ciVFile"><span class="ciVFileIcon" aria-hidden="true">' + esc(extLabel(it)) + '</span><b>' + esc(it.file_name) + '</b><span class="ciVFileInfo">' +
+    esc([text(it.mime_type) === 'application/octet-stream' ? '' : text(it.mime_type), it.size_bytes ? sizeLabel(it.size_bytes) : ''].filter(Boolean).join(' · ')) + '</span>' +
+    (link ? '<div class="ciVFileActions">' + (opensInBrowser(it) ? '<a class="ciBtn ciPrimary" data-ci-open-file href="' + esc(link.url) + '" target="_blank" rel="noopener">Apri</a>' : '') +
+      '<a class="ciBtn" href="' + esc(link.download_url) + '" download="' + esc(downloadName(it, who)) + '">Scarica</a></div>'
+      : !v.error ? '<p class="ciVLoading ciVInline" role="status">Preparazione del file…</p>' : '') + '</div>';
+}
 function viewerHTML() {
   var v = S.viewer, it = findItem(v.id), i = indexOf(v.id);
   if (!it) return '';
-  var full = cachedFull(it.id), src = full || thumbUrl(it), who = clientLabel();
-  var meta = [i + 1 + ' di ' + S.total, it.created_by ? 'caricata da ' + it.created_by : '',
-    it.width && it.height ? it.width + '×' + it.height : '', it.size_bytes ? sizeLabel(it.size_bytes) : ''].filter(Boolean).join(' · ');
+  var kind = it.kind || 'image', who = clientLabel(), noun = kind === 'video' ? 'Video' : kind === 'file' ? 'File' : 'Immagine';
+  var meta = [i + 1 + ' di ' + S.total, it.created_by ? 'caricato da ' + it.created_by : '',
+    kind !== 'file' && it.width && it.height ? it.width + '×' + it.height : '', durationLabel(it.duration_seconds),
+    it.size_bytes ? sizeLabel(it.size_bytes) : ''].filter(Boolean).join(' · ');
+  var full = kind === 'image' ? cachedFull(it.id) : '', link = kind === 'image' ? null : freshLink(it.id);
+  var dl = full || (link && link.download_url);
   var h = '<div class="ciVTop"><div class="ciVMeta"><b>' + esc(dateIt(it.created_at) + (timeIt(it.created_at) ? ' · ' + timeIt(it.created_at) : '')) +
     (who ? ' · ' + esc(who) : '') + '</b><span>' + esc(meta) + '</span></div><div class="ciVActions">' +
-    (full ? '<a class="ciBtn" data-ci-download href="' + esc(full) + '" download="' + esc(downloadName(it, who)) + '">Scarica</a>'
+    (dl ? '<a class="ciBtn" data-ci-download href="' + esc(dl) + '" download="' + esc(downloadName(it, who)) + '">Scarica</a>'
       : btn('Scarica', 'data-ci-download disabled')) +
     btn('Elimina', 'data-ci-delete' + (v.busy ? ' disabled' : ''), 'ciDanger') +
-    btn('✕', 'data-ci-close aria-label="Chiudi l’immagine"', 'ciClose') + '</div></div>';
-  h += '<div class="ciVStage' + (v.zoom ? ' ciZoom' : '') + '">' +
-    btn('‹', 'data-ci-prev aria-label="Immagine precedente"' + (i <= 0 ? ' disabled' : ''), 'ciVNav ciVPrev') +
-    (src && !v.broken ? '<img class="ciVImg' + (full ? '' : ' ciVBlur') + '" src="' + esc(src) + '" alt="' + esc('Immagine del ' + dateIt(it.created_at) + (it.note ? ': ' + it.note : '')) + '"' +
-      (full ? ' title="' + (v.zoom ? 'Clic per adattare allo schermo' : 'Clic per vedere a grandezza reale') + '"' : '') + '>' : '') +
-    (v.broken ? '<p class="ciVError" role="alert">Questo browser non riesce a mostrare l’immagine: scaricala con «Scarica».</p>' : '') +
-    (!full && !v.error ? '<p class="ciVLoading" role="status">Caricamento dell’immagine…</p>' : '') +
+    btn('✕', 'data-ci-close aria-label="Chiudi: ' + noun.toLowerCase() + '"', 'ciClose') + '</div></div>';
+  h += '<div class="ciVStage ciVStage-' + kind + (v.zoom ? ' ciZoom' : '') + '">' +
+    btn('‹', 'data-ci-prev aria-label="Precedente"' + (i <= 0 ? ' disabled' : ''), 'ciVNav ciVPrev') +
+    (kind === 'video' ? videoStage(v, it) : kind === 'file' ? fileStage(v, it) : imageStage(v, it)) +
     (v.error ? '<p class="ciVError" role="alert">' + esc(v.error) + ' ' + btn('Riprova', 'data-ci-reload') + '</p>' : '') +
-    btn('›', 'data-ci-next aria-label="Immagine successiva"' + (i < 0 || (i >= S.items.length - 1 && S.items.length >= S.total) ? ' disabled' : ''), 'ciVNav ciVNext') + '</div>';
+    btn('›', 'data-ci-next aria-label="Successivo"' + (i < 0 || (i >= S.items.length - 1 && S.items.length >= S.total) ? ' disabled' : ''), 'ciVNav ciVNext') + '</div>';
   h += '<div class="ciVBottom">' + (v.editing
     ? '<label class="ciVNoteEdit"><span>Nota</span><input type="text" maxlength="300" data-ci-note-input value="' + esc(it.note || '') +
-      '" placeholder="Es. topografia OD, foto del fondo oculare, occhiale scelto…"></label>' + btn('Salva', 'data-ci-note-save' + (v.busy ? ' disabled' : ''), 'ciPrimary') + btn('Annulla', 'data-ci-note-cancel')
+      '" placeholder="Es. topografia OD, video lampada a fessura, referto oculista…"></label>' + btn('Salva', 'data-ci-note-save' + (v.busy ? ' disabled' : ''), 'ciPrimary') + btn('Annulla', 'data-ci-note-cancel')
     : '<p class="ciVNote' + (it.note ? '' : ' ciVNoNote') + '">' + esc(it.note || 'Nessuna nota') + '</p>' + btn(it.note ? 'Modifica nota' : 'Scrivi una nota', 'data-ci-note')) +
     (v.message ? '<p class="ciVError" role="alert">' + esc(v.message) + '</p>' : '') + '</div>';
   return h;
 }
+var KEEP_FOCUS = ['data-ci-close', 'data-ci-next', 'data-ci-prev', 'data-ci-delete', 'data-ci-note', 'data-ci-note-input', 'data-ci-download', 'data-ci-open-file', 'data-ci-reload'];
 function renderViewer(focusSel) {
   var v = S.viewer;
   if (!v) return;
   if (!findItem(v.id)) { closeViewer(); return; }
+  // Il fuoco resta sul pulsante che lo aveva (o su Chiudi) quando la vista si ridisegna, per esempio all'arrivo
+  // dell'immagine intera o dell'indirizzo del video.
+  var a = doc.activeElement, had = !!(a && v.el.contains(a));
+  var keep = !focusSel && had ? KEEP_FOCUS.filter(function (k) { return a.hasAttribute(k); }).map(function (k) { return '[' + k + ']'; })[0] || '' : '';
+  // Il video in riproduzione resta lo stesso elemento (non riparte) mentre si scrive la nota.
+  var playing = v.el.querySelector('.ciVVideo');
   v.el.innerHTML = viewerHTML();
   var q = function (s) { return v.el.querySelector(s); };
+  var fresh = q('.ciVVideo');
+  if (playing && fresh && playing.getAttribute('data-ci-for') === fresh.getAttribute('data-ci-for') && playing.getAttribute('src') === fresh.getAttribute('src')) {
+    fresh.parentNode.replaceChild(playing, fresh);
+    fresh = null;
+  }
   if (q('[data-ci-close]')) q('[data-ci-close]').onclick = function () { closeViewer(); };
   if (q('[data-ci-prev]')) q('[data-ci-prev]').onclick = function () { step(-1); };
   if (q('[data-ci-next]')) q('[data-ci-next]').onclick = function () { step(1); };
   if (q('[data-ci-delete]')) q('[data-ci-delete]').onclick = removeCurrent;
-  if (q('[data-ci-reload]')) q('[data-ci-reload]').onclick = function () { v.error = ''; renderViewer(); showFull(); };
+  if (q('[data-ci-reload]')) q('[data-ci-reload]').onclick = function () { v.error = ''; delete S.links[v.id]; renderViewer(); showFull(); };
+  var video = fresh;
+  if (video) video.addEventListener('error', function () {
+    if (S.viewer !== v || !video.isConnected) return;
+    var l = S.links[v.id];
+    // Indirizzo scaduto (pagina aperta a lungo): uno nuovo; altrimenti il formato non è leggibile qui.
+    if (l && !l.retried) { delete S.links[v.id]; mediaLink(findItem(v.id)).then(function (n) { n.retried = true; renderViewer(); }, function () { v.broken = true; renderViewer(); }); return; }
+    v.broken = true; renderViewer();
+  });
   if (q('[data-ci-note]')) q('[data-ci-note]').onclick = function () { v.editing = true; v.message = ''; renderViewer('[data-ci-note-input]'); };
   if (q('[data-ci-note-cancel]')) q('[data-ci-note-cancel]').onclick = function () { v.editing = false; v.message = ''; renderViewer('[data-ci-note]'); };
   if (q('[data-ci-note-save]')) q('[data-ci-note-save]').onclick = saveNote;
@@ -547,17 +834,32 @@ function renderViewer(focusSel) {
     stage.addEventListener('touchend', function (e) {
       var t = v.touch, c = e.changedTouches && e.changedTouches[0];
       v.touch = null;
-      if (!t || !c || v.zoom) return;
+      if (!t || !c || v.zoom || (e.target && e.target.tagName === 'VIDEO')) return;
       var dx = c.clientX - t.x, dy = c.clientY - t.y;
       if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
     }, { passive: true });
   }
-  var f = focusSel && q(focusSel);
-  if (f) { f.focus(); if (f.select) f.select(); }
+  var f = (focusSel || keep) ? q(focusSel || keep) : null;
+  if (f && f.disabled) f = null;
+  if (!f && had && !v.el.contains(doc.activeElement)) f = q('[data-ci-close]');
+  if (f) { f.focus(); if (focusSel && f.select) f.select(); }
 }
 function showFull() {
   var v = S.viewer, it = v && findItem(v.id);
   if (!it) return;
+  if ((it.kind || 'image') !== 'image') {
+    if (freshLink(it.id)) return;
+    mediaLink(it).then(function () {
+      if (!S.viewer || S.viewer.id !== it.id) return;
+      S.viewer.error = '';
+      renderViewer(S.viewer.el.contains(doc.activeElement) ? '' : '[data-ci-close]');
+    }, function (e) {
+      if (!S.viewer || S.viewer.id !== it.id) return;
+      S.viewer.error = text(e && e.message) || 'File non raggiungibile.';
+      renderViewer();
+    });
+    return;
+  }
   if (cachedFull(it.id)) { prefetch(); return; }
   fullImage(it).then(function () {
     if (!S.viewer || S.viewer.id !== it.id) return;
@@ -575,7 +877,7 @@ function showFull() {
 // Prepara l'immagine successiva per scorrere senza attese.
 function prefetch() {
   var v = S.viewer, i = v ? indexOf(v.id) : -1, next = i >= 0 ? S.items[i + 1] : null;
-  if (next && !cachedFull(next.id)) fullImage(next).then(null, function () {});
+  if (next && (next.kind || 'image') === 'image' && !cachedFull(next.id)) fullImage(next).then(null, function () {});
 }
 function openViewer(id) {
   if (!findItem(id) || stale()) return;
@@ -584,7 +886,7 @@ function openViewer(id) {
     el.className = 'ciViewer';
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-modal', 'true');
-    el.setAttribute('aria-label', 'Immagine del cliente');
+    el.setAttribute('aria-label', 'Galleria del cliente');
     doc.body.appendChild(el);
     S.viewer = { el: el, back: doc.activeElement, overflow: doc.documentElement.style.overflow };
     doc.documentElement.style.overflow = 'hidden';
@@ -634,7 +936,7 @@ function onViewerKey(e) {
     else if (!e.shiftKey && doc.activeElement === last) { e.preventDefault(); first.focus(); }
     return;
   }
-  if (v.editing || /^(input|textarea)$/i.test((e.target && e.target.tagName) || '')) return;
+  if (v.editing || /^(input|textarea|video|audio)$/i.test((e.target && e.target.tagName) || '')) return;
   if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
 }
@@ -660,8 +962,9 @@ function saveNote() {
 function removeCurrent() {
   var v = S.viewer, it = v && findItem(v.id);
   if (!it || v.busy) return;
-  var who = clientLabel(), cid = S.cid, id = it.id;
-  if (!root.confirm('Eliminare l’immagine del ' + dateIt(it.created_at) + (timeIt(it.created_at) ? ' delle ' + timeIt(it.created_at) : '') +
+  var who = clientLabel(), cid = S.cid, id = it.id, kind = it.kind || 'image';
+  var what = kind === 'video' ? 'il video' : kind === 'file' ? 'il file «' + text(it.file_name) + '»' : 'l’immagine';
+  if (!root.confirm('Eliminare ' + what + ' del ' + dateIt(it.created_at) + (timeIt(it.created_at) ? ' delle ' + timeIt(it.created_at) : '') +
     (who ? ' di ' + who : '') + '?\n\nSparisce dalla galleria del cliente; ne resta una copia di recupero nell’archivio.')) return;
   v.busy = true; v.message = ''; renderViewer();
   rpc('remove', { client_id: cid, id: id, confirm: true }, 30000).then(function () {
@@ -670,7 +973,9 @@ function removeCurrent() {
     if (i >= 0) {
       S.items.splice(i, 1);
       S.total = Math.max(0, S.total - 1);
+      S.counts[kind] = Math.max(0, (+S.counts[kind] || 0) - 1);
     }
+    delete S.links[id];
     if (S.thumbs[id]) { URL.revokeObjectURL(S.thumbs[id]); delete S.thumbs[id]; }
     for (var k = 0; k < S.full.length; k++) if (S.full[k].id === id) { URL.revokeObjectURL(S.full.splice(k, 1)[0].url); break; }
     if (S.viewer && S.viewer.id === id) {
@@ -681,7 +986,7 @@ function removeCurrent() {
     render();
   }, function (e) {
     if (!S.viewer || S.viewer.id !== id) return;
-    S.viewer.busy = false; S.viewer.message = 'Immagine non eliminata: ' + text(e && e.message);
+    S.viewer.busy = false; S.viewer.message = 'Non eliminato: ' + text(e && e.message);
     renderViewer();
   });
 }
@@ -719,6 +1024,21 @@ var CSS = [
   G + '.ciTileMeta span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}',
   G + '.ciNoThumb{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:10px 10px 34px;font-size:11px;font-weight:600;color:#8a8790;text-align:center}',
   G + '.ciMore{display:flex;justify-content:center;margin-top:18px}',
+  G + '.ciFilters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}',
+  G + '.ciFilters .ciBtn{min-height:36px;padding:6px 12px;border-radius:999px}',
+  G + '.ciFilters .ciBtn small{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#f2f2f5;color:#71717c;font-size:11px}',
+  G + '.ciFilters .ciBtn.ciOn{background:#aa1730;color:#fff;border-color:#aa1730}',
+  G + '.ciFilters .ciBtn.ciOn small{background:#ffffff2e;color:#fff}',
+  G + '.ciTile-file{background:#faf7f8;cursor:pointer}',
+  G + '.ciTile-video:not(.ciTileThumb){background:#2a2128}',
+  G + '.ciTileIcon{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;min-width:62px;height:62px;padding:0 10px;border-radius:14px;background:#aa1730;color:#fff;font-size:15px;font-weight:900;letter-spacing:.04em}',
+  G + '.ciTileVideoIcon{border-radius:50%;width:62px;background:rgba(255,255,255,.16);font-size:24px}',
+  G + '.ciTileName{position:absolute;left:8px;right:8px;top:66%;transform:translateY(-50%);font-size:11px;font-weight:700;line-height:1.3;color:#3f3f46;text-align:center;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}',
+  G + '.ciTile-video .ciTileName{color:#f1ecef}',
+  G + '.ciTileBadge{position:absolute;right:7px;top:7px;padding:3px 7px;border-radius:7px;background:rgba(20,12,18,.72);color:#fff;font-size:11px;font-weight:800;line-height:1.2}',
+  G + '.ciTile-file .ciTileMeta{background:none;color:#71717c;padding-top:0}',
+  G + '.ciUpBar{flex:0 0 90px;height:6px;border-radius:999px;background:#f0e3e7;overflow:hidden}',
+  G + '.ciUpBar i{display:block;height:100%;width:0;background:#aa1730;transition:width .2s ease}',
   G + '.ciUploads{border:1px solid #ecdfe3;background:#fdf9fa;border-radius:12px;padding:12px 14px;margin:0 0 14px}',
   G + '.ciUploads.ciUploadsError{border-color:#efc3ca;background:#fff5f6}',
   G + '.ciUploads header{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px}',
@@ -752,6 +1072,13 @@ var CSS = [
   '.ciVStage.ciZoom .ciVImg{max-width:none;max-height:none;cursor:zoom-out}',
   '.ciVLoading{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;padding:10px 16px;border-radius:10px;background:rgba(0,0,0,.6);font-size:13px}',
   '.ciVStage .ciVError{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:min(520px,80%);text-align:center}',
+  '.ciVVideo{max-width:100%;max-height:100%;min-width:min(640px,100%);border-radius:6px;background:#000}',
+  '.ciVFile{display:flex;flex-direction:column;align-items:center;gap:10px;max-width:min(520px,100%);padding:28px 24px;border-radius:18px;background:rgba(255,255,255,.06);text-align:center}',
+  '.ciVFileIcon{display:flex;align-items:center;justify-content:center;min-width:92px;height:92px;padding:0 14px;border-radius:20px;background:#aa1730;color:#fff;font-size:22px;font-weight:900;letter-spacing:.04em}',
+  '.ciVFile b{font-size:16px;overflow-wrap:anywhere}',
+  '.ciVFile .ciVFileInfo{font-size:12px;color:rgba(255,255,255,.7)}',
+  '.ciVFileActions{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;justify-content:center}',
+  '.ciViewer .ciVLoading.ciVInline{position:static;transform:none}',
   '.ciViewer .ciVNav{position:absolute;top:50%;transform:translateY(-50%);width:50px;height:66px;min-height:0;font-size:30px;line-height:1;padding:0;z-index:1}',
   '.ciViewer .ciZoom .ciVNav{position:fixed}',
   '.ciViewer .ciVPrev{left:10px}.ciViewer .ciVNext{right:10px}',
@@ -779,7 +1106,7 @@ function boot() {
   root.addEventListener('beforeunload', function (e) {
     if (!busyUploads()) return;
     e.preventDefault();
-    e.returnValue = 'Caricamento delle immagini in corso.';
+    e.returnValue = 'Caricamento in corso nella galleria.';
     return e.returnValue;
   });
   // Cliente cambiato, uscita dall'account o raccoglitore chiuso: niente immagini rimaste a schermo, nemmeno

@@ -1,13 +1,17 @@
-"""Clienti 20261221: sezione «Immagini» nella barra del cliente, con la galleria di immagini del cliente.
+"""Clienti 20261221: sezione «Galleria» nella barra del cliente, con immagini, video e file del cliente.
 
-La barra del raccoglitore (client-dossier.js) ha «Immagini» tra «Documenti» e «Chat»; la galleria è in
-client-images.js: caricamento di una o più foto (sull'iPad anche dalla fotocamera), trascinamento o Ctrl+V,
-foto ridotte nella pagina (lato lungo 2560 px, JPEG, senza EXIF) con la miniatura, immagine grande con frecce e
-scorrimento, nota, download ed eliminazione con copia di recupero. API optyker_client_images_api (migrazione
-supabase/migrations/20261221*_client_images.sql), con le credenziali dell'operatore.
+La barra del raccoglitore (client-dossier.js) ha «Galleria» tra «Documenti» e «Chat»; la galleria è in
+client-images.js: caricamento di uno o più file (sull'iPad anche dalla fotocamera), trascinamento o Ctrl+V,
+filtri Tutto · Immagini · Video · File.
+- Immagini: ridotte nella pagina (lato lungo 2560 px, JPEG, senza EXIF) con la miniatura, salvate nel database
+  (API optyker_client_images_api, migrazione supabase/migrations/*_client_images.sql).
+- Video e file fino a 50 MB: archivio privato «optyker-client-media» con indirizzi firmati dalla funzione
+  optyker-client-media (migrazione supabase/migrations/*_client_media.sql); i video hanno miniatura e durata.
+Voce grande con frecce e scorrimento, video con i comandi, documenti con «Apri» e «Scarica», nota, download ed
+eliminazione con copia di recupero. Tutto con le credenziali dell'operatore.
 
 Il passo pubblica client-images.js con l'impronta del contenuto nel nome e lo carica nei tre accessi desktop.
-Si ferma se il raccoglitore della pagina non è quello con la sezione Immagini o se mancano gli elementi usati.
+Si ferma se il raccoglitore della pagina non è quello con la sezione Galleria o se mancano gli elementi usati.
 
 Uso: python scripts/apply_client_images_20261221.py [cartella del sito, predefinita _site]
 """
@@ -31,11 +35,11 @@ CONTRACT = (
     (r'\bid="clientWorkspaceHero"', 'intestazione del cliente'),
     (r'\bid="clientWorkspaceName"', 'nome del cliente'),
 )
-DOSSIER_NEEDS = ("['immagini','Immagini']", 'OPTYKER_CLIENT_IMAGES', "page==='immagini'")
+DOSSIER_NEEDS = ("['immagini','Galleria']", 'OPTYKER_CLIENT_IMAGES', "page==='immagini'")
 
 
 def fail(message):
-    raise SystemExit('Galleria immagini: ' + message)
+    raise SystemExit('Galleria del cliente: ' + message)
 
 
 def main():
@@ -67,7 +71,7 @@ def main():
         code = dossier.read_text(encoding='utf-8') if dossier.is_file() else ''
         for needle in DOSSIER_NEEDS:
             if needle not in code:
-                fail('il raccoglitore pubblicato (' + file_part + ') non ha la sezione Immagini: manca ' + needle)
+                fail('il raccoglitore pubblicato (' + file_part + ') non ha la sezione Galleria: manca ' + needle)
         html = previous.sub('', html)
         if html.count('</head>') < 1:
             fail('intestazione della pagina cambiata in ' + rel)
@@ -82,7 +86,7 @@ def main():
         'sha256': digest,
         'commit': os.environ.get('VERCEL_GIT_COMMIT_SHA') or os.environ.get('GITHUB_SHA', ''),
     }, indent=2) + '\n')
-    print('Galleria immagini del cliente nei tre accessi desktop (' + name + ')')
+    print('Galleria del cliente (immagini, video e file) nei tre accessi desktop (' + name + ')')
 
 
 if __name__ == '__main__':
