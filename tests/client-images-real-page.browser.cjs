@@ -52,6 +52,9 @@ const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 
   '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
 const XLSX = Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(2000, 7)]);
 const STORAGE = 'https://whgziwaegjzqsgcntesr.supabase.co/storage/v1';
+// WebKit non mostra all'intercettazione i byte dei file dentro un FormData (solo campi, nome e tipo): l'archivio
+// simulato tiene allora il file di prova con quel nome, come l'avrebbe ricevuto il server.
+const SAMPLES = {'clip prova.webm': CLIP, 'referto.pdf': PDF, 'misure.xlsx': XLSX};
 // Corpo multipart dell'invio all'archivio: il file e il suo tipo.
 function multipartFile(buf, contentType) {
   const m = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType || '');
@@ -272,7 +275,8 @@ async function pickFiles(page, files) {
             multipart: /multipart\/form-data/.test(h['content-type'] || '')});
           await new Promise((r) => setTimeout(r, 300));
           if (!row) return route.fulfill({status: 400, headers: cors, contentType: 'application/json', body: '{"error":"invalid token"}'});
-          api.objects[row.storage_path] = {body: part ? part.body : Buffer.alloc(row.size_bytes), type: (part && part.type) || row.mime_type};
+          api.objects[row.storage_path] = {body: part && part.body.length ? part.body : SAMPLES[row.file_name] || Buffer.alloc(row.size_bytes),
+            type: (part && part.type) || row.mime_type};
           return route.fulfill({status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({Key: 'optyker-client-media/' + row.storage_path})});
         }
         const get = url.pathname.match(/^\/storage\/v1\/object\/sign\/optyker-client-media\/(.+)$/);
@@ -592,10 +596,10 @@ async function pickFiles(page, files) {
     const puts = api.seen.put.slice(put0);
     ok(puts.length === 3 && puts.every((x) => x.multipart && x.apikey && x.upsert === 'false' && !x.auth && /^UP-/.test(x.token) && x.path.startsWith(D + '/')),
       'invio diretto all’archivio con l’indirizzo firmato, nella cartella del cliente, senza password');
-    const sent = puts.filter((x) => x.bytes !== null);
-    if (ENGINE === 'chromium') assert.equal(sent.length, 3, 'corpo dell’invio letto');
-    ok(sent.every((x) => x.cache === '3600' && [[CLIP.length, 'video/webm'], [PDF.length, 'application/pdf'], [XLSX.length, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']]
-      .some(([n, t]) => x.bytes === n && x.type === t)), 'file inviati interi, con il loro tipo');
+    const SENT = {webm: [CLIP.length, 'video/webm'], pdf: [PDF.length, 'application/pdf'], xlsx: [XLSX.length, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']};
+    ok(puts.every((x) => x.cache === '3600' && SENT[x.path.split('.').pop()][1] === x.type), 'file inviati con il loro tipo, nel campo del file');
+    // Chromium mostra anche i byte inviati: i file arrivano interi.
+    if (ENGINE === 'chromium') ok(puts.every((x) => x.bytes === SENT[x.path.split('.').pop()][0]), 'file inviati interi');
 
     // Caselle, conteggi e filtri.
     ok(/^1 video · 2 file/.test(await page.innerText('#cdImages .ciHead p')), 'conteggio per tipo');
