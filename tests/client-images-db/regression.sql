@@ -1,4 +1,4 @@
--- Galleria immagini: prove sulla migrazione 20261221120000_client_images con dati sintetici.
+-- Galleria immagini: prove sulla migrazione 20261221114735_client_images con dati sintetici.
 -- Ogni chiamata è una transazione a sé, come in produzione; ogni controllo fallito interrompe lo script
 -- (psql -v ON_ERROR_STOP=1).
 \set ON_ERROR_STOP 1
