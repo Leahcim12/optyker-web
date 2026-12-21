@@ -1,0 +1,136 @@
+name: Verifica galleria immagini del cliente
+on:
+  push:
+    branches: [galleria-immagini-cliente, main]
+    paths:
+      - 'client-images.js'
+      - 'client-dossier.js'
+      - 'scripts/apply_client_images_20261221.py'
+      - 'scripts/apply_client_workspace_original.py'
+      - 'scripts/vercel-build-20261013.sh'
+      - 'supabase/migrations/*_client_images.sql'
+      - 'tests/client-images*'
+      - 'tests/client-images-db/**'
+      - 'tests/client-dossier*'
+      - '.github/workflows/client-images-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture_only
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: fixture_only
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: API optyker_client_images_api su PostgreSQL con dati sintetici
+        run: |
+          psql -v ON_ERROR_STOP=1 -q -f tests/client-images-db/schema.sql
+          for m in supabase/migrations/*_client_images.sql; do
+            psql -v ON_ERROR_STOP=1 -q -f "$m"
+            psql -v ON_ERROR_STOP=1 -q -f "$m"   # la migrazione si può ripetere
+          done
+          psql -v ON_ERROR_STOP=1 -At -f tests/client-images-db/regression.sql
+      - name: Funzioni della galleria e del raccoglitore (node --test)
+        run: |
+          node --check client-images.js
+          node --check client-dossier.js
+          node --test tests/client-images.test.cjs tests/client-dossier.test.cjs
+      - name: Build the exact Vercel artifact
+        env:
+          VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
+        run: |
+          python3 -m py_compile scripts/apply_client_images_20261221.py
+          bash scripts/vercel-build-20261013.sh
+          for f in _site/index.html _site/gestionale-v2/index.html _site/gestionale-v3/index.html; do
+            test "$(grep -o 'id="optykerClientImagesJs"' "$f" | wc -l)" = 1 || { echo "::error::$f: galleria non presente una sola volta"; exit 1; }
+            grep -q 'client-dossier.js?v=20261221-images1' "$f" || { echo "::error::$f: raccoglitore senza la sezione Immagini"; exit 1; }
+          done
+          cmp client-dossier.js _site/client-dossier.js
+          ls _site/client-images.*.js
+          cat _site/client-images-version.json
+      - name: Install isolated browsers
+        run: |
+          npm install --prefix /tmp/browser playwright@1.55.0
+          /tmp/browser/node_modules/.bin/playwright install --with-deps chromium webkit
+          python -m pip install playwright==1.57.0 beautifulsoup4==4.14.3
+          python -m playwright install --with-deps chromium
+      - name: Galleria sulla pagina reale, da computer e da iPad (accesso e API simulati)
+        env:
+          NODE_PATH: /tmp/browser/node_modules
+          IMAGES_SCREENSHOTS: client-images-check
+        run: node tests/client-images-real-page.browser.cjs _site
+      - name: Galleria sulla pagina reale (WebKit, motore di Safari)
+        env:
+          NODE_PATH: /tmp/browser/node_modules
+          IMAGES_ENGINE: webkit
+          IMAGES_SCREENSHOTS: client-images-check
+        run: node tests/client-images-real-page.browser.cjs _site
+      - name: Raccoglitore del cliente come prima (navigazione completa, nessun dato reale)
+        env:
+          DOSSIER_TEST_OUTPUT: client-images-check/raccoglitore
+        run: |
+          timeout 180s python tests/client-dossier-browser.py
+          timeout 240s python tests/client-dossier-navigation.browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: client-images-check
+          path: client-images-check/
+          retention-days: 3
+
+  live:
+    # Dopo la pubblicazione su main: optyker.it carica la galleria e l'API del database risponde (senza credenziali valide
+    # rifiuta la richiesta; l'utente di verifica non esiste, quindi nessun operatore reale accumula tentativi errati).
+    if: github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: optyker.it carica la galleria e l'API è attiva
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsSL "https://www.optyker.it/?v=${GITHUB_SHA}" -o page.html && grep -q 'id="optykerClientImagesJs"' page.html; then
+              src=$(grep -o 'src="/client-images\.[0-9a-f]\{12\}\.js"' page.html | head -1 | cut -d'"' -f2)
+              test -n "$src" || { echo 'File della galleria non indicato nella pagina'; exit 1; }
+              curl -fsSL "https://www.optyker.it${src}" -o module.js
+              grep -q 'OPTYKER_CLIENT_IMAGES_20261221' module.js
+              grep -q "var VERSION = '20261221-images1'" module.js
+              grep -q 'client-dossier.js?v=20261221-images1' page.html
+              for alias in gestionale-v2/ gestionale-v3/; do
+                curl -fsSL "https://www.optyker.it/${alias}?v=${GITHUB_SHA}" | grep -q 'id="optykerClientImagesJs"' || { echo "$alias senza la galleria"; exit 1; }
+              done
+              key=$(grep -o "key:'sb_publishable_[A-Za-z0-9_-]*'" page.html | head -1 | cut -d"'" -f2)
+              test -n "$key" || { echo 'Chiave pubblica non trovata nella pagina'; exit 1; }
+              code=$(curl -s -o api.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H "apikey: $key" -H "Authorization: Bearer $key" \
+                --data '{"p_username":"VERIFICA PUBBLICAZIONE GALLERIA","p_password":"x","p_action":"list","p_payload":{}}' \
+                https://whgziwaegjzqsgcntesr.supabase.co/rest/v1/rpc/optyker_client_images_api)
+              test "$code" = 200 || { echo "API della galleria: HTTP $code"; cat api.json; exit 1; }
+              grep -q '"auth" *: *false' api.json || { echo 'API della galleria: risposta inattesa'; cat api.json; exit 1; }
+              echo "optyker.it: galleria immagini pubblicata ($src), API attiva e protetta"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo 'optyker.it non carica ancora la galleria immagini' >&2
+          exit 1
