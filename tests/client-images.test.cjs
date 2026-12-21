@@ -9,7 +9,7 @@ const h = require('../client-images.js');
 test('versione e marcatore attesi dalla build', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'client-images.js'), 'utf8');
   assert.match(src, /OPTYKER_CLIENT_IMAGES_20261221/);
-  assert.equal(h.VERSION, '20261221-media1');
+  assert.equal(h.VERSION, '20261221-media2');
   assert.match(src, new RegExp("var VERSION = '" + h.VERSION + "'"));
 });
 
@@ -137,4 +137,23 @@ test('messaggi della funzione e dell\'archivio', () => {
   assert.equal(h.storageError(400, '{"message":"The object exceeded the maximum allowed size"}'), 'File troppo grande per l’archivio: massimo 50 MB.');
   assert.equal(h.storageError(0, ''), 'Connessione interrotta durante l’invio: riprova.');
   assert.equal(h.storageError(500, 'x'), 'Invio all’archivio non riuscito (500): riprova.');
+});
+
+test('video da convertire per vederli: formati che nessun browser riproduce', () => {
+  for (const name of ['Lampada 09235394.avi', 'CLIP.AVI', 'visita.wmv', 'vecchio.mpg', 'camera.MTS', 'dvd.vob', 'nastro.dv'])
+    assert.equal(h.needsPlayCopy(name), true, name);
+  for (const name of ['clip.mp4', 'IMG_0001.MOV', 'prova.webm', 'film.mkv', 'referto.pdf', ''])
+    assert.equal(h.needsPlayCopy(name), false, name);
+});
+
+test('convertitore: MP4 H.264 per tutti i browser, dalla cartella pubblicata dalla build', () => {
+  const args = h.CONVERT_ARGS.join(' ');
+  for (const part of ['-c:v libx264', '-pix_fmt yuv420p', '-movflags +faststart', '-c:a aac', '-map 0:v:0', '-map 0:a:0?'])
+    assert.ok(args.includes(part), part);
+  assert.ok(h.CONVERT_ARGS.includes("scale='trunc(min(1920,iw)/2)*2':-2"), 'lato lungo al massimo 1920 px, dimensioni pari');
+  assert.doesNotThrow(() => new Function(h.CONVERT_WORKER), 'codice del lavoratore valido');
+  assert.match(h.CONVERT_WORKER, /importScripts\(m\.coreURL\)/);
+  const script = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'apply_video_converter_20261221.py'), 'utf8');
+  const version = script.match(/VERSION = '([0-9.]+)'/)[1];
+  assert.equal(h.FFMPEG_DIR, '/vendor/ffmpeg-core-' + version + '/');
 });

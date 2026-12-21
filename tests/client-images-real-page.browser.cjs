@@ -11,11 +11,11 @@ const ENGINE = process.env.IMAGES_ENGINE || 'chromium';
 const SITE = path.resolve(process.argv[2] || '_site');
 const SHOTS = process.env.IMAGES_SCREENSHOTS || '';
 const A = 'c1111111-1111-4111-8111-111111111111', B = 'c2222222-2222-4222-8222-222222222222', C = 'c3333333-3333-4333-8333-333333333333';
-const D = 'c4444444-4444-4444-8444-444444444444';
+const D = 'c4444444-4444-4444-8444-444444444444', E = 'c5555555-5555-4555-8555-555555555555';
 const client = (id, name, surname, ref) => ({id, name, surname, phone: '3331234567', email: 'prova@example.com', reference_code: ref,
   reference_no: ref, birth: '1980-01-01', city: 'Lallio', created_at: '2026-11-01T09:00:00Z', updated_at: '2026-11-01T09:00:00Z'});
 const CLIENTS = [client(A, 'MARIO', 'PROVA', '9001C'), client(B, 'LUCIA', 'ESEMPIO', '9002C'), client(C, 'ANNA', 'ARCHIVIO', '9003C'),
-  client(D, 'PAOLO', 'FILMATO', '9004C')];
+  client(D, 'PAOLO', 'FILMATO', '9004C'), client(E, 'GIULIA', 'LAMPADA', '9005C')];
 const flat = (s) => String(s).replace(/\s+/g, ' ').trim();
 
 /* ---------- Immagini sintetiche ---------- */
@@ -48,13 +48,15 @@ function jpegSize(buf) {
 }
 const PNG_WIDE = png(3000, 2000, 160), PNG_TALL = png(900, 1350, 40), PNG_SMALL = png(640, 480, 220);
 const CLIP = fs.readFileSync(path.join(__dirname, 'fixtures', 'clip-prova.webm'));
+const AVI = fs.readFileSync(path.join(__dirname, 'fixtures', 'lampada-prova.avi')); // MJPEG 320×240, 2 s, come i dispositivi
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj ' +
   '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
 const XLSX = Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(2000, 7)]);
 const STORAGE = 'https://whgziwaegjzqsgcntesr.supabase.co/storage/v1';
 // WebKit non mostra all'intercettazione i byte dei file dentro un FormData (solo campi, nome e tipo): l'archivio
 // simulato tiene allora il file di prova con quel nome, come l'avrebbe ricevuto il server.
-const SAMPLES = {'clip prova.webm': CLIP, 'referto.pdf': PDF, 'misure.xlsx': XLSX};
+const SAMPLES = {'clip prova.webm': CLIP, 'referto.pdf': PDF, 'misure.xlsx': XLSX, 'Topografo 0001.avi': AVI};
+const isMp4 = (b) => !!b && b.length > 12 && b.toString('latin1', 4, 8) === 'ftyp' && b.includes(Buffer.from('avc1'));
 // Corpo multipart dell'invio all'archivio: il file e il suo tipo.
 function multipartFile(buf, contentType) {
   const m = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType || '');
@@ -76,7 +78,7 @@ function multipartFile(buf, contentType) {
 /* ---------- API simulata: stesse regole di optyker_client_images_api ---------- */
 function fakeApi() {
   const rows = [], objects = {}, seen = {list: 0, kinds: [], get: 0, upload: [], update: [], remove: [], other: [], noBody: [],
-    media: [], put: [], open: 0};
+    media: [], put: [], open: 0, putPlay: []};
   let failMediaNext = false;
   // Orari veri (oggi) per i caricamenti, giorni passati per le immagini già presenti.
   let clock = Date.now() - 3600000, past = Date.now(), n = 0, failNext = false;
@@ -84,6 +86,7 @@ function fakeApi() {
   const item = (r, thumb) => {
     const x = {id: r.id, client_id: r.client_id, kind: r.kind || 'image', note: r.note, file_name: r.file_name, mime_type: r.mime_type || 'image/jpeg',
       width: r.width || null, height: r.height || null, size_bytes: r.size_bytes || r.content.length, duration_seconds: r.duration_seconds || null,
+      play_ready: !!r.play_path,
       created_at: r.created_at, created_by: r.created_by, updated_at: r.updated_at || null, updated_by: r.updated_by || null};
     if (thumb) x.thumb_base64 = r.thumb ? r.thumb.toString('base64') : null;
     return x;
@@ -92,6 +95,16 @@ function fakeApi() {
     const id = 'f' + String(++n).padStart(7, '0') + '-0000-4000-8000-000000000000';
     rows.push({id, client_id: cid, kind: 'image', note, file_name: 'seed.jpg', width: jpeg.width, height: jpeg.height, content: jpeg.content,
       thumb: jpeg.thumb, created_at: new Date(past -= 86400000 * 3).toISOString(), created_by: 'GIORGIA BONO'});
+    return id;
+  };
+  // Video già nell'archivio, caricato quando il browser non ne sapeva leggere nulla (come l'AVI del cliente).
+  const seedMedia = (cid, name, mime, body) => {
+    const id = 's' + String(++n).padStart(7, '0') + '-0000-4000-8000-000000000000', ext = name.split('.').pop().toLowerCase();
+    const row = {id, client_id: cid, kind: 'video', status: 'ready', storage_path: cid + '/' + id + '.' + ext, note: '', file_name: name,
+      mime_type: mime, size_bytes: body.length, content: Buffer.alloc(0), thumb: null, created_at: new Date(past -= 86400000).toISOString(),
+      created_by: 'GIORGIA BONO'};
+    rows.push(row);
+    objects[row.storage_path] = {body, type: mime};
     return id;
   };
   function handle(b) {
@@ -170,7 +183,23 @@ function fakeApi() {
       seen.open++;
       if (!r || r.status !== 'ready' || r.removed_at) return {status: 200, body: {ok: false, error: 'File non trovato per questo cliente.'}};
       const url = STORAGE + '/object/sign/optyker-client-media/' + r.storage_path + '?token=GET-' + r.id;
-      return {status: 200, body: {ok: true, data: {url, download_url: url + '&download=' + encodeURIComponent(r.file_name), expires_in: 3600}}};
+      return {status: 200, body: {ok: true, data: {url, download_url: url + '&download=' + encodeURIComponent(r.file_name), expires_in: 3600,
+        play_url: r.play_path ? STORAGE + '/object/sign/optyker-client-media/' + r.play_path + '?token=PLAY-' + r.id : null}}};
+    }
+    if (b.action === 'prepare_play' || b.action === 'finish_play') {
+      if (!r || r.status !== 'ready' || r.kind !== 'video' || r.removed_at) return {status: 200, body: {ok: false, error: 'Video non trovato per questo cliente.'}};
+      const play = r.client_id + '/' + r.id + '.play.mp4';
+      if (b.action === 'prepare_play')
+        return {status: 200, body: {ok: true, data: {play_path: play, upload_url: STORAGE + '/object/upload/sign/optyker-client-media/' + play + '?token=UPPLAY-' + r.id}}};
+      const o = objects[play];
+      if (!o) return {status: 200, body: {ok: false, retry: true, error: 'La versione per la visione non è ancora arrivata nell\'archivio: riprova.'}};
+      if (o.type !== 'video/mp4' || (!o.body.length && !o.webkitHidden)) return {status: 200, body: {ok: false, delete_path: play, error: 'Versione per la visione non valida.'}};
+      r.play_path = play; r.play_size = o.body.length;
+      if (r.duration_seconds == null && p.duration) r.duration_seconds = Math.round(p.duration * 100) / 100;
+      if (r.width == null && p.width) r.width = p.width;
+      if (r.height == null && p.height) r.height = p.height;
+      if (!r.thumb && p.thumb_base64) r.thumb = Buffer.from(p.thumb_base64, 'base64');
+      return {status: 200, body: {ok: true, data: item(r, true)}};
     }
     if (b.action === 'abort') {
       const i = rows.findIndex((x) => x.id === p.id && x.status === 'pending');
@@ -179,7 +208,7 @@ function fakeApi() {
     }
     return {status: 400, body: {ok: false, error: 'Azione non riconosciuta.'}};
   }
-  return {rows, objects, seen, seed, handle, media, failOnce: () => { failNext = true; }, failMediaOnce: () => { failMediaNext = true; }};
+  return {rows, objects, seen, seed, seedMedia, handle, media, failOnce: () => { failNext = true; }, failMediaOnce: () => { failMediaNext = true; }};
 }
 
 // JPEG sintetici fatti dal browser stesso (immagine e miniatura), per le immagini già presenti nell'archivio.
@@ -212,15 +241,18 @@ async function login(page) {
   }
   await page.fill('#optykerAuthPassword', 'SYNTHETIC_PASSWORD'); await page.click('.optykerLoginButton');
   await page.waitForFunction(() => window.optykerAuthenticated === true);
-  await page.waitForFunction(() => window.OPTYKER_CLIENT_IMAGES && window.OPTYKER_CLIENT_IMAGES.version === '20261221-media1');
+  await page.waitForFunction(() => window.OPTYKER_CLIENT_IMAGES && window.OPTYKER_CLIENT_IMAGES.version === '20261221-media2');
 }
 async function openClient(page, id, label, touch) {
   await page.evaluate(() => window.showModule && window.showModule('clients'));
+  // Barra del cliente precedente: il raccoglitore la ridisegna quando è pronto per il nuovo cliente.
+  await page.evaluate(() => { const n = document.querySelector('#clientDossier .cdNav'); if (n) n.setAttribute('data-test-old', '1'); });
   const row = page.locator('#clientsPanel').getByText(label).first();
   if (touch) await row.tap(); else await row.click();
   await page.waitForFunction((cid) => window.clientCurrentId === cid, id);
   // Il raccoglitore ridisegna il nuovo cliente a partire dalle schede.
-  await page.waitForFunction(() => document.getElementById('clientsPanel').dataset.cdPage === 'schede' && !document.getElementById('cdImages'));
+  await page.waitForFunction(() => document.getElementById('clientsPanel').dataset.cdPage === 'schede' && !document.getElementById('cdImages') &&
+    !document.querySelector('#clientDossier .cdNav[data-test-old]'));
   await page.waitForSelector('#clientDossier button[data-cd-page="immagini"]', {state: 'visible'});
 }
 async function openImages(page, touch) {
@@ -269,7 +301,15 @@ async function pickFiles(page, files) {
         const up = url.pathname.match(/^\/storage\/v1\/object\/upload\/sign\/optyker-client-media\/(.+)$/);
         if (up && req.method() === 'PUT') {
           const h = req.headers(), raw = req.postDataBuffer(), part = multipartFile(raw, h['content-type']);
-          const row = api.rows.find((x) => x.storage_path === decodeURIComponent(up[1]));
+          const target = decodeURIComponent(up[1]), isPlay = /\.play\.mp4$/.test(target);
+          const row = api.rows.find((x) => x.storage_path === target || x.client_id + '/' + x.id + '.play.mp4' === target);
+          if (isPlay) {
+            api.seen.putPlay.push({path: target, token: url.searchParams.get('token'), upsert: h['x-upsert'], bytes: part ? part.body.length : null,
+              type: part && part.type, multipart: /multipart\/form-data/.test(h['content-type'] || '')});
+            if (!row) return route.fulfill({status: 400, headers: cors, contentType: 'application/json', body: '{"error":"invalid token"}'});
+            api.objects[target] = {body: part && part.body.length ? part.body : Buffer.alloc(0), type: (part && part.type) || 'application/octet-stream', webkitHidden: !(part && part.body.length)};
+            return route.fulfill({status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({Key: 'optyker-client-media/' + target})});
+          }
           api.seen.put.push({path: decodeURIComponent(up[1]), token: url.searchParams.get('token'), apikey: h['apikey'], upsert: h['x-upsert'],
             auth: h['authorization'] || '', bytes: part ? part.body.length : null, type: part && part.type, cache: part && part.fields.cacheControl,
             multipart: /multipart\/form-data/.test(h['content-type'] || '')});
@@ -310,7 +350,7 @@ async function pickFiles(page, files) {
         const file = path.resolve(SITE, rel);
         if (file.startsWith(SITE + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
           return route.fulfill({status: 200, body: fs.readFileSync(file), contentType: ({'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
-            '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml'}[path.extname(file)] || 'application/octet-stream')});
+            '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm'}[path.extname(file)] || 'application/octet-stream')});
         }
         return route.fulfill({status: 404, body: ''});
       }
@@ -332,8 +372,10 @@ async function pickFiles(page, files) {
       const s = currentApi ? currentApi.seen : {};
       const info = {engine: ENGINE, page: txt, uploads: (s.upload || []).map((x) => ({name: x.payload.file_name, bytes: x.content.length})),
         media: (s.media || []).map((x) => x.action + ':' + (x.payload.file_name || x.payload.id || '')), put: s.put, open: s.open,
-        noBody: s.noBody, list: s.list, get: s.get, errors: errors.map((e) => e.split('\n')[0]).slice(-8)};
+        noBody: s.noBody, list: s.list, get: s.get, errors: errors.map((e) => e.split('\n')[0]).slice(-8),
+        mine: errors.filter((e) => /client-images|client-dossier|OPTYKER_CLIENT_IMAGES|\bci[A-Z]/.test(e)).map((e) => e.split('\n').slice(0, 4).join(' | ')).slice(-5)};
       console.error('DIAGNOSI ' + JSON.stringify(info));
+      if (SHOTS && current && !current.isClosed()) { fs.mkdirSync(SHOTS, {recursive: true}); await current.screenshot({path: path.join(SHOTS, ENGINE + '-errore.png')}); }
       console.log('::error::' + ENGINE + ' ' + JSON.stringify(info).replace(/%/g, '%25').replace(/\r?\n/g, ' ').slice(0, 3000));
     } catch (e) { console.error('Diagnosi non riuscita', e); }
   };
@@ -687,6 +729,95 @@ async function pickFiles(page, files) {
     await page.keyboard.press('Escape');
     ok(/^2 file/.test(await page.innerText('#cdImages .ciHead p')) &&
       flat(await page.locator('#cdImages [data-ci-filter="video"]').innerText()) === 'Video 0', 'conteggi aggiornati dopo l’eliminazione');
+
+    /* ---------- Video AVI (dispositivi): versione per la visione preparata nella pagina ---------- */
+    // H.264 si riproduce in Chrome, Edge, Safari e Firefox; il Chromium e il WebKit di prova non lo hanno.
+    const h264 = await page.evaluate(() => document.createElement('video').canPlayType('video/mp4; codecs="avc1.640028"') !== '');
+    const old = api.seedMedia(E, 'Lampada 09235394.avi', 'video/avi', AVI);
+    await openClient(page, E, 'LAMPADA GIULIA');
+    await openImages(page);
+    const atile = page.locator('#cdImages .ciTile-video');
+    ok(await atile.count() === 1 && await atile.locator('img').count() === 0, 'AVI caricato prima: casella senza anteprima');
+    const media1 = api.seen.media.length;
+    await atile.click();
+    await page.waitForSelector('.ciViewer .ciVConvert', {timeout: 20000});
+    ok(/copia da vedere, una volta sola/.test(await page.innerText('.ciViewer .ciVConvert')), 'AVI aperto: si prepara la copia da vedere, con la spiegazione');
+    await page.waitForSelector('.ciViewer .ciVVideo, .ciViewer .ciVError', {timeout: 120000});
+    // Senza H.264 la copia preparata non parte: il messaggio arriva subito dopo.
+    if (!h264) await page.waitForSelector('.ciViewer .ciVError', {timeout: 20000});
+    const convErr = await page.locator('.ciViewer .ciVError').count() ? flat(await page.innerText('.ciViewer .ciVError')) : '';
+    ok(!/non scaricato|non avviato|non si riesce a convertire|non raggiungibile/.test(convErr), 'convertitore caricato dalla stessa origine e conversione riuscita ' + convErr);
+    if (h264) {
+      await page.waitForFunction(() => { const v = document.querySelector('.ciViewer .ciVVideo'); return v && /^blob:/.test(v.src) && v.readyState >= 1 && v.duration > 1.5 && v.videoWidth === 320; },
+        null, {timeout: 20000});
+      ok(true, 'AVI visto in Optyker: copia MP4 da 320×240 e 2 secondi, subito dopo la conversione');
+      await shot(page, '8-pc-avi');
+    } else ok(/non riesce a riprodurre il video/.test(convErr), 'browser senza H.264: invito a scaricare (Chrome, Edge, Safari e Firefox lo riproducono)');
+    await page.waitForFunction(() => !!document.querySelector('#cdImages .ciUploads') && /pronto da vedere/i.test(document.querySelector('#cdImages .ciUploads').innerText), null, {timeout: 60000});
+    const conv = api.seen.media.slice(media1).map((c) => c.action);
+    assert.deepEqual(conv.filter((a) => a !== 'open'), ['prepare_play', 'finish_play']);
+    checks.push('copia salvata accanto all’originale: preparazione e conferma');
+    const oldRow = api.rows.find((x) => x.id === old), playPut = api.seen.putPlay.at(-1);
+    ok(oldRow.play_path === E + '/' + old + '.play.mp4' && playPut.upsert === 'true' && playPut.type === 'video/mp4' && playPut.multipart,
+      'copia MP4 inviata all’archivio (sostituibile), accanto all’originale AVI');
+    // WebKit non mostra all'intercettazione i byte inviati: l'archivio simulato prende quelli della copia nella pagina.
+    if (api.objects[oldRow.play_path].webkitHidden && h264) {
+      const b64 = await page.evaluate(async () => {
+        const v = document.querySelector('.ciViewer .ciVVideo'), buf = new Uint8Array(await (await fetch(v.src)).arrayBuffer());
+        let out = '';
+        for (let i = 0; i < buf.length; i += 0x8000) out += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+        return btoa(out);
+      });
+      api.objects[oldRow.play_path].body = Buffer.from(b64, 'base64');
+    }
+    if (ENGINE === 'chromium' || h264) ok(isMp4(api.objects[oldRow.play_path].body), 'la copia è un MP4 H.264');
+    ok(/[?&]download=Lampada%2009235394\.avi$/.test(await page.locator('.ciViewer a[data-ci-download]').getAttribute('href') || ''), '«Scarica» attivo anche dopo la conversione');
+    ok(oldRow.storage_path.endsWith('.avi') && api.objects[oldRow.storage_path].body.equals(AVI), 'l’originale AVI resta com’è');
+    if (h264) {
+      const fin = api.seen.media.slice(media1).find((c) => c.action === 'finish_play').payload;
+      ok(Math.abs(fin.duration - 2) < 0.3 && fin.width === 320 && fin.height === 240 && jpegSize(Buffer.from(fin.thumb_base64 || '', 'base64')),
+        'dalla copia: durata, dimensioni e fotogramma per la casella');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.querySelector('#cdImages .ciTile-video img'));
+      ok(/▶ 0:02/.test(await atile.innerText()), 'casella dell’AVI con anteprima e durata');
+    } else await page.keyboard.press('Escape');
+    await page.waitForSelector('.ciViewer', {state: 'detached'});
+
+    // Riaperto dopo: la copia salvata si apre subito, senza convertire di nuovo.
+    const media2 = api.seen.media.length;
+    await openClient(page, A, 'PROVA MARIO');
+    await openClient(page, E, 'LAMPADA GIULIA');
+    await openImages(page);
+    await atile.click();
+    await page.waitForSelector('.ciViewer .ciVVideo, .ciViewer .ciVError', {timeout: 20000});
+    ok(await page.locator('.ciViewer .ciVConvert').count() === 0 && !api.seen.media.slice(media2).some((c) => /play/.test(c.action)), 'riaperto: nessuna nuova conversione');
+    if (h264) {
+      await page.waitForFunction(() => { const v = document.querySelector('.ciViewer .ciVVideo'); return v && /\.play\.mp4\?token=PLAY-/.test(v.src) && v.readyState >= 1 && v.duration > 1.5; },
+        null, {timeout: 20000});
+      ok(true, 'riaperto: la copia salvata si vede dall’archivio (come dagli altri dispositivi)');
+    }
+    ok(/[?&]download=Lampada%2009235394\.avi$/.test(await page.locator('.ciViewer a[data-ci-download]').getAttribute('href')), '«Scarica» dà l’originale AVI');
+    await page.keyboard.press('Escape');
+
+    // Nuovo AVI caricato: la copia da vedere si prepara subito dopo il caricamento.
+    if (await page.locator('#cdImages [data-ci-clear-uploads]').count()) await page.click('#cdImages [data-ci-clear-uploads]');
+    const media3 = api.seen.media.length;
+    await pickFiles(page, [{name: 'Topografo 0001.avi', mimeType: 'video/x-msvideo', buffer: AVI}]);
+    await page.waitForFunction(() => /video pronto da vedere/i.test(((document.querySelector('#cdImages .ciUploads') || {}).innerText || '')), null, {timeout: 120000});
+    const up = api.seen.media.slice(media3).map((c) => c.action);
+    assert.deepEqual(up, ['prepare', 'finish', 'prepare_play', 'finish_play']);
+    checks.push('AVI caricato: invio dell’originale, poi la copia da vedere');
+    ok(/File caricato · video pronto da vedere/.test(flat(await page.innerText('#cdImages .ciUploads header'))), 'riepilogo: caricato e pronto da vedere');
+    const newRow = api.rows.find((x) => x.client_id === E && x.file_name === 'Topografo 0001.avi');
+    ok(newRow && newRow.play_path === E + '/' + newRow.id + '.play.mp4', 'copia salvata per il nuovo AVI');
+    await page.locator('#cdImages .ciTile-video').first().click();
+    await page.waitForSelector('.ciViewer .ciVVideo, .ciViewer .ciVError', {timeout: 20000});
+    ok(await page.locator('.ciViewer .ciVConvert').count() === 0, 'nuovo AVI: si apre senza attendere la conversione');
+    if (h264) {
+      await page.waitForFunction(() => { const v = document.querySelector('.ciViewer .ciVVideo'); return v && v.readyState >= 1 && v.duration > 1.5; }, null, {timeout: 20000});
+      ok(true, 'nuovo AVI visto subito');
+    }
+    await page.keyboard.press('Escape');
     await page.close();
 
     /* ---------- iPad (tocco) ---------- */

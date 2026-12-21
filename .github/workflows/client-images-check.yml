@@ -1,7 +1,7 @@
 name: Verifica galleria del cliente (immagini, video e file)
 on:
   push:
-    branches: [galleria-immagini-cliente, galleria-video-file, main]
+    branches: [galleria-immagini-cliente, galleria-video-file, galleria-video-visione, main]
     paths:
       - 'client-images.js'
       - 'client-dossier.js'
@@ -10,10 +10,13 @@ on:
       - 'scripts/vercel-build-20261013.sh'
       - 'supabase/migrations/*_client_images.sql'
       - 'supabase/migrations/*_client_media.sql'
+      - 'supabase/migrations/*_client_media_play.sql'
+      - 'scripts/apply_video_converter_20261221.py'
       - 'supabase/functions/optyker-client-media/**'
       - 'tests/client-images*'
       - 'tests/client-media*'
       - 'tests/fixtures/clip-prova.webm'
+      - 'tests/fixtures/lampada-prova.avi'
       - 'tests/client-images-db/**'
       - 'tests/client-dossier*'
       - '.github/workflows/client-images-check.yml'
@@ -60,10 +63,15 @@ jobs:
             psql -v ON_ERROR_STOP=1 -q -f "$m"   # anche questa si può ripetere
           done
           psql -v ON_ERROR_STOP=1 -At -f tests/client-images-db/regression-media.sql
+          for m in supabase/migrations/*_client_media_play.sql; do
+            psql -v ON_ERROR_STOP=1 -q -f "$m"
+            psql -v ON_ERROR_STOP=1 -q -f "$m"   # ripetibile
+          done
+          psql -v ON_ERROR_STOP=1 -At -f tests/client-images-db/regression-play.sql
           # Le immagini funzionano come prima anche con la nuova API (pagina già pubblicata, migrazione nuova).
           createdb compat
           psql -d compat -v ON_ERROR_STOP=1 -q -f tests/client-images-db/schema.sql
-          for m in supabase/migrations/*_client_images.sql supabase/migrations/*_client_media.sql; do
+          for m in supabase/migrations/*_client_images.sql supabase/migrations/*_client_media.sql supabase/migrations/*_client_media_play.sql; do
             psql -d compat -v ON_ERROR_STOP=1 -q -f "$m"
           done
           psql -d compat -v ON_ERROR_STOP=1 -At -f tests/client-images-db/regression.sql
@@ -84,6 +92,7 @@ jobs:
           done
           cmp client-dossier.js _site/client-dossier.js
           ls _site/client-images.*.js
+          ls -la _site/vendor/ffmpeg-core-0.12.10/
           cat _site/client-images-version.json
       - name: Install isolated browsers
         run: |
@@ -132,7 +141,8 @@ jobs:
               test -n "$src" || { echo 'File della galleria non indicato nella pagina'; exit 1; }
               curl -fsSL "https://www.optyker.it${src}" -o module.js
               grep -q 'OPTYKER_CLIENT_IMAGES_20261221' module.js
-              grep -q "var VERSION = '20261221-media1'" module.js
+              # Pubblicazione precedente ancora attiva: si aspetta la nuova.
+              grep -q "var VERSION = '20261221-media2'" module.js || { echo "galleria precedente ancora pubblicata ($src)"; sleep 20; continue; }
               grep -q 'client-dossier.js?v=20261221-media1' page.html
               for alias in gestionale-v2/ gestionale-v3/; do
                 curl -fsSL "https://www.optyker.it/${alias}?v=${GITHUB_SHA}" | grep -q 'id="optykerClientImagesJs"' || { echo "$alias senza la galleria"; exit 1; }
@@ -149,7 +159,17 @@ jobs:
                 https://whgziwaegjzqsgcntesr.supabase.co/functions/v1/optyker-client-media)
               test "$code" = 401 || { echo "Funzione dei video e file: HTTP $code"; cat media.json; exit 1; }
               grep -q '"auth" *: *false' media.json || { echo 'Funzione dei video e file: risposta inattesa'; cat media.json; exit 1; }
-              echo "optyker.it: galleria pubblicata ($src), API e funzione dei video e file attive e protette"
+              code=$(curl -s -o play.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+                --data '{"username":"VERIFICA PUBBLICAZIONE GALLERIA","password":"x","action":"prepare_play","payload":{}}' \
+                https://whgziwaegjzqsgcntesr.supabase.co/functions/v1/optyker-client-media)
+              test "$code" = 401 || { echo "Funzione dei video (versione per la visione): HTTP $code"; cat play.json; exit 1; }
+              ffdir=$(grep -o "var FFMPEG_DIR = '[^']*'" module.js | cut -d"'" -f2)
+              curl -fsSL "https://www.optyker.it${ffdir}ffmpeg-core.js" -o core.js
+              echo "b266ab5b952555881dd6310663986994a182acb2b7ff25cf10a25f7a37ac2b21  core.js" | sha256sum -c -
+              curl -fsSL -D wasm.h "https://www.optyker.it${ffdir}ffmpeg-core.wasm" -o core.wasm
+              echo "9f57947a5bd530d8f00c5b3f2cb2a3492faa7e5d823315342d6a8656d0a6b7b7  core.wasm" | sha256sum -c -
+              grep -qi '^content-type: *application/wasm' wasm.h || { echo 'Convertitore: tipo del file wasm inatteso'; cat wasm.h; exit 1; }
+              echo "optyker.it: galleria pubblicata ($src), API e funzione dei video e file attive e protette, convertitore video pubblicato ($ffdir)"
               exit 0
             fi
             sleep 20
