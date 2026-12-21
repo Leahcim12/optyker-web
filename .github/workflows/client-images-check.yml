@@ -1,0 +1,37 @@
+name: Verifica galleria immagini del cliente
+on:
+  push:
+    branches: [galleria-immagini-cliente, main]
+    paths:
+      - 'client-images.js'
+      - 'client-dossier.js'
+      - 'scripts/apply_client_images_20261221.py'
+      - 'scripts/apply_client_workspace_original.py'
+      - 'scripts/vercel-build-20261013.sh'
+      - 'supabase/migrations/20261221120000_client_images.sql'
+      - 'tests/client-images*'
+      - 'tests/client-images-db/**'
+      - '.github/workflows/client-images-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the exact Vercel artifact
+        env:
+          VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
+        run: bash scripts/vercel-build-20261013.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: client-images-site
+          path: _site/
+          retention-days: 2
