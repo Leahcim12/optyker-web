@@ -182,6 +182,8 @@ async function pickFiles(page, files) {
     page.on('pageerror', (e) => errors.push(String(e && e.stack || e)));
     await context.route('**/*', async (route) => {
       const req = route.request(), url = new URL(req.url());
+      // WebKit passa da qui anche gli indirizzi blob: e data: delle foto scelte: restano al browser.
+      if (!/^https?:$/.test(url.protocol)) return route.continue();
       const cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, authorization, apikey', 'Access-Control-Allow-Methods': 'POST,GET,OPTIONS'};
       if (url.hostname.endsWith('supabase.co')) {
         if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
