@@ -70,7 +70,7 @@ function Flatten-RchXml([string]$xmlText) {
   return ,$rows.ToArray()
 }
 
-function Request-Printer([string]$method,[string]$body='') {
+function Request-Printer([string]$method,[string]$body='',[int]$timeoutMs=10000) {
   $req = [System.Net.HttpWebRequest]::Create($PrinterUrl)
   $req.Method = $method
   $req.AllowAutoRedirect = $false
@@ -78,8 +78,8 @@ function Request-Printer([string]$method,[string]$body='') {
   $req.ServicePoint.Expect100Continue = $false
   $req.KeepAlive = $false
   $req.SendChunked = $false
-  $req.Timeout = 10000
-  $req.ReadWriteTimeout = 10000
+  $req.Timeout = $timeoutMs
+  $req.ReadWriteTimeout = $timeoutMs
   if($method -eq 'POST'){
     $req.ContentType = 'application/xml'
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
@@ -107,8 +107,8 @@ function Build-RchXml([string]$command) {
   # Match the multiline envelope used by the public RCH client implementation.
   return '<?xml version="1.0" encoding="UTF-8"?>' + "`n<Service>`n  <cmd>" + $escaped + "</cmd>`n</Service>`n"
 }
-function Send-RchCommand([string]$command) {
-  return Request-Printer 'POST' (Build-RchXml $command)
+function Send-RchCommand([string]$command,[int]$timeoutMs=10000) {
+  return Request-Printer 'POST' (Build-RchXml $command) $timeoutMs
 }
 function Read-StatusProbe([string]$command) {
   # Only these two independently published status queries may be probed.
@@ -391,31 +391,37 @@ function Get-ReprintJob($request) {
   } catch {throw 'Documento non accessibile. Verifica accesso Optyker e connessione Internet.'}
 }
 function Assert-ReprintJournal([string]$raw,$job) {
-  # OPTYKER_REPRINT_JOURNAL_V2: a closed-day EJ may append its management closure.
+  # OPTYKER_REPRINT_JOURNAL_V3: a day with two daily closures returns several management documents,
+  # before and after the receipt. They are accepted but never used as evidence.
   $status=Parse-Rch $raw
   if(-not $status.ok -or $status.lastCmd -ne 1){throw 'Lettura documento RCH non confermata.'}
   $xml=Read-SafeXml $raw;$nodes=$xml.SelectNodes('/Service/EJ')
   if($nodes.Count -ne 1){throw 'Documento non trovato nel giornale RCH.'}
   $text=$nodes[0].InnerText.Replace("`r",'')
-  $numbers=[regex]::Matches($text,'(?m)^\s*DOCUMENTO(?:\s+COMMERCIALE)?\s+N[.°]?\s*(\d{4}-\d{4})\s*$')
+  # The range may select ONE commercial document only: the chosen receipt.
+  $numbers=[regex]::Matches($text,'(?m)^[ \t]*DOCUMENTO(?:[ \t]+COMMERCIALE)?[ \t]+N[.\u00b0]?[ \t]*(\d{4}-\d{4})[ \t]*$')
   if($numbers.Count -ne 1 -or $numbers[0].Groups[1].Value -cne $job.document_number){throw 'Il documento nel giornale non corrisponde allo scontrino selezionato.'}
-  $management=[regex]::Matches($text,'(?m)^[ \t]*DOCUMENTO GESTIONALE[ \t]*$')
-  if($management.Count){
-    if($management.Count -ne 1 -or $management[0].Index -le $numbers[0].Index){throw 'Il giornale contiene altri documenti non verificati.'}
-    $tail=$text.Substring($management[0].Index)
-    $closure=[regex]::Matches($tail,'(?m)^[ \t]*CHIUSURA GIORNALIERA N\.[ \t]+(\d{1,4})[ \t]*$')
-    if($tail -cnotmatch '\A[ \t]*DOCUMENTO GESTIONALE[ \t]*\n[ \t]*di chiusura giornaliera[ \t]*\n' -or $closure.Count -ne 1 -or [int]$closure[0].Groups[1].Value -ne [int]([string]$job.document_number).Split('-')[0]){throw 'Il riepilogo allegato non corrisponde alla chiusura dello scontrino.'}
-    # Check date and serial on the receipt itself; never borrow evidence from the tail.
-    $text=$text.Substring(0,$management[0].Index)
+  # Isolate the receipt: from the closest title above its number to the next document title.
+  $at=$numbers[0].Index;$after=$at+$numbers[0].Length;$start=0;$end=$text.Length
+  $title='(?m)^[ \t]*DOCUMENTO (?:COMMERCIALE|GESTIONALE)[ \t]*$'
+  $above=[regex]::Matches($text.Substring(0,$at),$title)
+  if($above.Count){$start=$above[$above.Count-1].Index}
+  $below=[regex]::Match($text.Substring($after),$title)
+  if($below.Success){$end=$after+$below.Index}
+  $head=$text.Substring($start,$at-$start);$tail=$text.Substring($after,$end-$after)
+  # Value printed closest to the number: just above it, otherwise just below.
+  $closest={param([string]$pattern)
+    $found=[regex]::Matches($head,$pattern)
+    if($found.Count){return $found[$found.Count-1].Groups[1].Value}
+    return [regex]::Match($tail,$pattern).Groups[1].Value
   }
-  $dates=[regex]::Matches($text,'(?m)^\s*(\d{2}[-/]\d{2}[-/]\d{4})\s+\d{2}:\d{2}(?::\d{2})?\s*$')
-  if($numbers.Count -ne 1 -or $numbers[0].Groups[1].Value -cne $job.document_number -or $dates.Count -ne 1){throw 'Il documento nel giornale non corrisponde allo scontrino selezionato.'}
-  $date=[datetime]::ParseExact($dates[0].Groups[1].Value.Replace('/','-'),'dd-MM-yyyy',[Globalization.CultureInfo]::InvariantCulture)
-  if($date.ToString('yyyy-MM-dd') -cne $job.document_date -or -not [regex]::IsMatch($text,'(?<![A-Z0-9])'+[regex]::Escape([string]$job.serial)+'(?![A-Z0-9])')){throw 'Data o matricola del documento non corrispondente.'}
+  $printed=([string](& $closest '(?m)^[ \t]*(\d{2}[-/]\d{2}[-/]\d{4})[ \t]+\d{2}:\d{2}(?::\d{2})?[ \t]*$')).Replace('/','-')
+  $date=[datetime]::MinValue
+  if(-not [datetime]::TryParseExact($printed,'dd-MM-yyyy',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$date) -or $date.ToString('yyyy-MM-dd') -cne $job.document_date -or -not [regex]::IsMatch($head+$tail,'(?<![A-Z0-9])'+[regex]::Escape([string]$job.serial)+'(?![A-Z0-9])')){throw 'Data o matricola del documento non corrispondente.'}
   if($null -ne $job.total){
-    $totals=[regex]::Matches($text,'(?m)^[ \t]*TOTALE COMPLESSIVO[ \t]+(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})[ \t]*(?:EUR|\u20ac)?[ \t]*$')
-    if($totals.Count -ne 1){throw 'Importo dello scontrino non univoco.'}
-    $amount=[decimal]::Parse($totals[0].Groups[1].Value.Replace('.','').Replace(',','.'),[Globalization.CultureInfo]::InvariantCulture)
+    $total=[string](& $closest '(?m)^[ \t]*TOTALE COMPLESSIVO[ \t]+(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})[ \t]*(?:EUR|\u20ac)?[ \t]*$')
+    if(-not $total){throw 'Importo dello scontrino non leggibile nel giornale.'}
+    $amount=[decimal]::Parse($total.Replace('.','').Replace(',','.'),[Globalization.CultureInfo]::InvariantCulture)
     if($amount -ne [decimal]$job.total){throw 'Importo dello scontrino non corrispondente.'}
   }
 }
@@ -475,14 +481,21 @@ function Reprint-Receipt($request) {
     try {
       $z=Parse-Rch (Send-RchCommand '=C3')
       if(-not $z.ok -or $z.lastCmd -ne 1){throw 'Accesso al giornale RCH non confermato.'}
-      Assert-ReprintJournal (Send-RchCommand ('=C452/$0'+$range)) $job
+      Assert-ReprintJournal (Send-RchCommand ('=C452/$0'+$range) 30000) $job
       $printStarted=$true
-      $ack=Parse-Rch (Send-RchCommand ('=C452/$1'+$range))
+      $ack=Parse-Rch (Send-RchCommand ('=C452/$1'+$range) 60000)
       if(-not $ack.ok -or $ack.lastCmd -ne 1){throw 'Ristampa non confermata.'}
     } finally {
-      $reg=Parse-Rch (Send-RchCommand '=C1')
-      if(-not $reg.ok -or $reg.lastCmd -ne 1){throw 'Verifica il ritorno della RCH in REG.'}
-      Assert-IdleRegister
+      # A copy with several documents may still be printing: =C1 only selects REG and is safe to repeat.
+      $reg=$null
+      for($i=0;$i -lt 12 -and -not ($reg -and $reg.ok -and $reg.lastCmd -eq 1);$i++){
+        if($i){Start-Sleep -Milliseconds 1500}
+        try{$reg=Parse-Rch (Send-RchCommand '=C1')}catch{$reg=$null}
+      }
+      if(-not $reg -or -not $reg.ok -or $reg.lastCmd -ne 1){throw 'Verifica il ritorno della RCH in REG.'}
+      for($i=0;$i -lt 8;$i++){
+        try{Assert-IdleRegister;break}catch{if($i -eq 7){throw};Start-Sleep -Milliseconds 1000}
+      }
     }
     return @{ok=$true;reprinted=$true;documentNumber=$job.document_number;documentDate=$job.document_date;emittedFiscalDocument=$false}
   } catch {
@@ -652,7 +665,7 @@ try {
       $ResponseOrigin=[string]$request.headers['origin']
       if($request.method -eq 'OPTIONS'){Json-Response $stream 200 @{ok=$true};continue}
       if($request.method -eq 'GET' -and $request.path -eq '/health'){
-        Json-Response $stream 200 @{ok=$true;connector='Optyker RCH';version=$ConnectorVersion;printer=$PrinterIp;port=$Port;capabilities=@{reconcileReceipt=$true;reprintReceipt=$true;diagnostics=$true;receipt=([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT);talkingReceipt=([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT);voidReceipt=([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT);adeOutcome=$false;automaticReference=$true;manualReference=$true;journalReference=$true;automaticVoidReference=$true}}
+        Json-Response $stream 200 @{ok=$true;connector='Optyker RCH';version=$ConnectorVersion;printer=$PrinterIp;port=$Port;capabilities=@{reconcileReceipt=$true;reprintJournalV3=$true;reprintReceipt=$true;diagnostics=$true;receipt=([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT);talkingReceipt=([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT);voidReceipt=([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT);adeOutcome=$false;automaticReference=$true;manualReference=$true;journalReference=$true;automaticVoidReference=$true}}
       } elseif($request.method -eq 'GET' -and $request.path -eq '/status'){
         Json-Response $stream 200 (Status-Rch)
       } elseif($request.method -eq 'GET' -and $request.path -eq '/diagnostics'){
