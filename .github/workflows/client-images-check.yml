@@ -1,10 +1,11 @@
 name: Verifica galleria del cliente (immagini, video e file)
 on:
   push:
-    branches: [galleria-immagini-cliente, galleria-video-file, main]
+    branches: [galleria-immagini-cliente, galleria-video-file, galleria-pdf, main]
     paths:
       - 'client-images.js'
       - 'client-dossier.js'
+      - 'vendor/pdfjs-4.10.38/**'
       - 'scripts/apply_client_images_20261221.py'
       - 'scripts/apply_client_workspace_original.py'
       - 'scripts/vercel-build-20261013.sh'
@@ -84,6 +85,7 @@ jobs:
           done
           cmp client-dossier.js _site/client-dossier.js
           ls _site/client-images.*.js
+          diff -r vendor/pdfjs-4.10.38 _site/vendor/pdfjs-4.10.38
           cat _site/client-images-version.json
       - name: Install isolated browsers
         run: |
@@ -132,7 +134,11 @@ jobs:
               test -n "$src" || { echo 'File della galleria non indicato nella pagina'; exit 1; }
               curl -fsSL "https://www.optyker.it${src}" -o module.js
               grep -q 'OPTYKER_CLIENT_IMAGES_20261221' module.js
-              grep -q "var VERSION = '20261221-media1'" module.js
+              grep -q "var VERSION = '20261227-pdf1'" module.js
+              for f in pdf.min.mjs pdf.worker.min.mjs; do
+                curl -fsSL -D head.txt "https://www.optyker.it/vendor/pdfjs-4.10.38/$f" -o "$f"
+                grep -qi '^content-type:.*javascript' head.txt || { echo "$f: tipo non valido"; cat head.txt; exit 1; }
+              done
               grep -q 'client-dossier.js?v=20261221-media1' page.html
               for alias in gestionale-v2/ gestionale-v3/; do
                 curl -fsSL "https://www.optyker.it/${alias}?v=${GITHUB_SHA}" | grep -q 'id="optykerClientImagesJs"' || { echo "$alias senza la galleria"; exit 1; }

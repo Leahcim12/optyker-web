@@ -9,7 +9,7 @@ const h = require('../client-images.js');
 test('versione e marcatore attesi dalla build', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'client-images.js'), 'utf8');
   assert.match(src, /OPTYKER_CLIENT_IMAGES_20261221/);
-  assert.equal(h.VERSION, '20261221-media1');
+  assert.equal(h.VERSION, '20261227-pdf1');
   assert.match(src, new RegExp("var VERSION = '" + h.VERSION + "'"));
 });
 
@@ -118,6 +118,9 @@ test('sigle, apertura nel browser, durata e conteggi', () => {
   assert.equal(h.extLabel({file_name: 'File', mime_type: 'application/pdf'}), 'PDF');
   assert.equal(h.extLabel({file_name: 'senza', mime_type: 'application/octet-stream'}), 'FILE');
   assert.equal(h.opensInBrowser({file_name: 'Referto.pdf', mime_type: 'application/pdf'}), true);
+  assert.equal(h.isPdf({file_name: 'Referto.PDF', mime_type: 'application/octet-stream'}), true);
+  assert.equal(h.isPdf({file_name: 'senza', mime_type: 'application/pdf'}), true);
+  assert.equal(h.isPdf({file_name: 'misure.xlsx', mime_type: 'application/vnd.ms-excel'}), false);
   assert.equal(h.opensInBrowser({file_name: 'misure.xlsx', mime_type: 'application/vnd.ms-excel'}), false);
   assert.equal(h.durationLabel(3), '0:03');
   assert.equal(h.durationLabel(65.4), '1:05');
