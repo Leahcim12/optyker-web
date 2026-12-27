@@ -6,12 +6,14 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 //   finish  → la voce diventa visibile se il file è nell'archivio; altrimenti il file sbagliato viene tolto
 //   open    → indirizzi per vedere e per scaricare, validi un'ora
 //   abort   → invio non riuscito: voce e file tolti
+//   prepare_play / finish_play → versione per la visione (MP4 preparato nella pagina) dei video che il browser non sa
+//           riprodurre (AVI, WMV, MPG…): indirizzo per inviarla accanto all'originale, poi la voce la usa
 // Nessun file passa da qui: la pagina li invia e li legge direttamente dall'archivio.
 
 const U = Deno.env.get("SUPABASE_URL") || "";
 const S = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const BUCKET = "optyker-client-media";
-const VERSION = "20261221-media1";
+const VERSION = "20261221-media2";
 const OPEN_SECONDS = 3600;
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -34,9 +36,9 @@ async function rpc(username: string, password: string, action: string, payload: 
   if (!r.ok || !x || typeof x !== "object") throw new Error("Archivio dei file non disponibile: riprova tra poco.");
   return x as { ok?: boolean; auth?: boolean; error?: string; retry?: boolean; delete_path?: string; data?: any };
 }
-async function signUpload(path: string) {
+async function signUpload(path: string, upsert = false) {
   const r = await fetch(U + "/storage/v1/object/upload/sign/" + objectPath(path), {
-    method: "POST", headers: { ...KEYS, "Content-Type": "application/json" }, body: "{}",
+    method: "POST", headers: { ...KEYS, "Content-Type": "application/json", ...(upsert ? { "x-upsert": "true" } : {}) }, body: "{}",
   });
   const x = await r.json().catch(() => null);
   if (!r.ok || !x || typeof x.url !== "string" || !x.url.includes("token=")) throw new Error("L'archivio non accetta l'invio: riprova tra poco.");
@@ -68,7 +70,7 @@ Deno.serve(async (req: Request) => {
     const action = String(body?.action ?? "").trim();
     const payload = body?.payload && typeof body.payload === "object" && !Array.isArray(body.payload) ? body.payload : {};
     if (!username || !password) return out({ ok: false, auth: false, error: "Sessione operatore non disponibile: accedi di nuovo." }, 401);
-    if (!["prepare", "finish", "open", "abort"].includes(action)) return out({ ok: false, error: "Azione non riconosciuta." }, 400);
+    if (!["prepare", "finish", "open", "abort", "prepare_play", "finish_play"].includes(action)) return out({ ok: false, error: "Azione non riconosciuta." }, 400);
 
     const x = await rpc(username, password, action, payload);
     if (x.ok !== true) {
@@ -86,9 +88,14 @@ Deno.serve(async (req: Request) => {
       }
       return out({ ok: true, version: VERSION, data: { item: d.item, upload_url: uploadUrl } });
     }
+    if (action === "prepare_play") {
+      // La versione per la visione si può rifare (sostituisce quella di un tentativo interrotto).
+      return out({ ok: true, version: VERSION, data: { play_path: d.play_path, upload_url: await signUpload(d.play_path, true) } });
+    }
     if (action === "open") {
-      const [url, downloadUrl] = await Promise.all([signOpen(d.storage_path), signOpen(d.storage_path, String(d.file_name || ""))]);
-      return out({ ok: true, data: { url, download_url: downloadUrl, expires_in: OPEN_SECONDS, mime_type: d.mime_type, kind: d.kind } });
+      const [url, downloadUrl, playUrl] = await Promise.all([signOpen(d.storage_path), signOpen(d.storage_path, String(d.file_name || "")),
+        d.play_path ? signOpen(d.play_path) : Promise.resolve(null)]);
+      return out({ ok: true, data: { url, download_url: downloadUrl, play_url: playUrl, expires_in: OPEN_SECONDS, mime_type: d.mime_type, kind: d.kind } });
     }
     if (action === "abort") {
       await removeObject(d.storage_path);
