@@ -103,7 +103,7 @@ python scripts/check_desktop_html.py
 # File. Foto ridotte nella pagina (lato lungo 2560 px, JPEG, senza EXIF) nel database (optyker_client_images_api); video e
 # file fino a 50 MB nell'archivio privato optyker-client-media con indirizzi firmati (funzione optyker-client-media,
 # migrazioni supabase/migrations/*_client_images.sql e *_client_media.sql). Vista grande con frecce e scorrimento, video con
-# i comandi, PDF da aprire, nota, download ed eliminazione con copia di recupero.
+# i comandi, PDF da sfogliare (PDF.js), nota, download ed eliminazione con copia di recupero.
 node --check client-images.js
 node --check client-dossier.js
 node --test tests/client-images.test.cjs

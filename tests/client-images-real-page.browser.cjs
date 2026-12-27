@@ -48,8 +48,20 @@ function jpegSize(buf) {
 }
 const PNG_WIDE = png(3000, 2000, 160), PNG_TALL = png(900, 1350, 40), PNG_SMALL = png(640, 480, 220);
 const CLIP = fs.readFileSync(path.join(__dirname, 'fixtures', 'clip-prova.webm'));
-const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj ' +
-  '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
+// Tre pagine A4 con una scritta e un riquadro rosso; carattere non incorporato (Helvetica), come in molti referti.
+const PDF = (() => {
+  const objs = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[4 0 R 6 0 R 8 0 R]/Count 3>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'];
+  for (let n = 1; n <= 3; n++) {
+    const s = `1 0 0 rg 0 742 595 100 re f 0 g BT /F1 40 Tf 60 600 Td (Referto pagina ${n}) Tj ET`;
+    objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ${objs.length + 2} 0 R>>`, `<</Length ${s.length}>>stream\n${s}\nendstream`);
+  }
+  let out = '%PDF-1.4\n'; const at = [];
+  objs.forEach((o, i) => { at.push(out.length); out += `${i + 1} 0 obj${o}endobj\n`; });
+  const x = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + at.map((a) => String(a).padStart(10, '0') + ' 00000 n \n').join('') +
+    `trailer<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF\n`;
+  return Buffer.from(out);
+})();
 const XLSX = Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(2000, 7)]);
 const STORAGE = 'https://whgziwaegjzqsgcntesr.supabase.co/storage/v1';
 // WebKit non mostra all'intercettazione i byte dei file dentro un FormData (solo campi, nome e tipo): l'archivio
@@ -212,7 +224,7 @@ async function login(page) {
   }
   await page.fill('#optykerAuthPassword', 'SYNTHETIC_PASSWORD'); await page.click('.optykerLoginButton');
   await page.waitForFunction(() => window.optykerAuthenticated === true);
-  await page.waitForFunction(() => window.OPTYKER_CLIENT_IMAGES && window.OPTYKER_CLIENT_IMAGES.version === '20261221-media1');
+  await page.waitForFunction(() => window.OPTYKER_CLIENT_IMAGES && window.OPTYKER_CLIENT_IMAGES.version === '20261227-pdf1');
 }
 async function openClient(page, id, label, touch) {
   await page.evaluate(() => window.showModule && window.showModule('clients'));
@@ -657,20 +669,47 @@ async function pickFiles(page, files) {
     await page.keyboard.press('ArrowRight');
     await page.waitForSelector('.ciViewer .ciVFileActions');
     ok((await meta(page)).startsWith('2 di 3') && flat(await page.innerText('.ciViewer .ciVFileIcon')) === 'XLSX', 'freccia: dal video al foglio Excel');
+    ok(await page.locator('.ciViewer .ciVFileIcon').evaluate((n) => parseFloat(getComputedStyle(n).fontSize) >= 20 && getComputedStyle(n).color === 'rgb(255, 255, 255)'),
+      'sigla del file grande e leggibile');
     ok(await page.locator('.ciViewer [data-ci-open-file]').count() === 0 && await page.locator('.ciViewer .ciVFileActions a').count() === 1, 'foglio Excel: solo «Scarica»');
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction(() => /^3 di 3/.test(document.querySelector('.ciViewer .ciVMeta span').textContent) && document.querySelector('.ciViewer [data-ci-open-file]'));
     const apri = page.locator('.ciViewer [data-ci-open-file]');
     ok(await apri.getAttribute('target') === '_blank' && /\/object\/sign\/optyker-client-media\//.test(await apri.getAttribute('href')) && !/download=/.test(await apri.getAttribute('href')),
       'PDF: «Apri» in una nuova scheda');
-    ok(/application\/pdf · \d+ KB/.test(await page.innerText('.ciViewer .ciVFileInfo')), 'PDF: tipo e dimensione');
-    ok(await page.locator('.ciViewer .ciVFileIcon').evaluate((n) => parseFloat(getComputedStyle(n).fontSize) >= 20 && getComputedStyle(n).color === 'rgb(255, 255, 255)'),
-      'sigla del file grande e leggibile');
+    await page.waitForSelector('.ciVPdfPage[data-ci-drawn] canvas', {timeout: 20000});
+    ok(await page.locator('.ciVPdfPage').count() === 3 && /^Pagina 1 di 3 · 100%$/.test(flat(await page.innerText('.ciVPdfInfo'))), 'PDF aperto nella galleria con tutte le pagine');
+    ok(await page.locator('.ciVPdfPage canvas').first().evaluate((c) => {
+      const g = c.getContext('2d'), px = g.getImageData(c.width >> 1, Math.round(c.height * 0.05), 1, 1).data;
+      const text = g.getImageData(0, Math.round(c.height * 0.2), c.width, Math.round(c.height * 0.12)).data;
+      let dark = 0; for (let i = 0; i < text.length; i += 4) if (text[i] < 90) dark++;
+      return px[0] > 200 && px[1] < 60 && dark > 200;
+    }), 'PDF: la pagina è disegnata davvero, testo compreso');
+    const w1 = await page.locator('.ciVPdfPage').first().evaluate((n) => n.clientWidth);
+    await page.click('.ciViewer [data-ci-pdf-in]');
+    ok(await page.locator('.ciVPdfPage').first().evaluate((n) => n.clientWidth) > w1 * 1.2 && /125%/.test(await page.innerText('.ciVPdfInfo')), 'PDF: zoom');
+    await page.locator('.ciVPdfScroll').evaluate((n) => { n.scrollTop = n.scrollHeight; });
+    await page.waitForFunction(() => /^Pagina 3 di 3/.test(document.querySelector('.ciVPdfInfo').textContent) && document.querySelectorAll('.ciVPdfPage')[2].querySelector('canvas'));
+    const at = await page.locator('.ciVPdfScroll').evaluate((n) => { window.__ciPdf = n; return n.scrollTop; });
+    await page.click('.ciViewer [data-ci-note]');
+    ok(await page.locator('.ciVPdfScroll').evaluate((n) => n === window.__ciPdf && n.scrollTop) === at, 'scrivendo la nota il PDF resta aperto alla stessa pagina');
+    await page.click('.ciViewer [data-ci-note-cancel]');
+    await page.waitForTimeout(300);
+    ok(await page.locator('.ciVPdfPage').nth(2).locator('canvas').count() === 1, 'PDF: pagina ancora disegnata dopo la nota');
     if (ENGINE === 'chromium') {
       const [download] = await Promise.all([page.waitForEvent('download'), page.click('.ciViewer a[data-ci-download]')]);
       ok(fs.readFileSync(await download.path()).equals(PDF) && /referto\.pdf$/.test(download.suggestedFilename()), 'Scarica salva il PDF intero');
     }
     await shot(page, '7-pc-pdf');
+    // PDF rovinato: restano «Apri» e «Scarica», con la spiegazione.
+    const pdfRow = api.rows.find((r) => r.file_name === 'referto.pdf'), good = api.objects[pdfRow.storage_path];
+    api.objects[pdfRow.storage_path] = {body: Buffer.from('non è un PDF'), type: 'application/pdf'};
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.ciViewer', {state: 'detached'});
+    await page.locator('#cdImages .ciTile-file', {hasText: 'referto.pdf'}).click();
+    await page.waitForSelector('.ciViewer .ciVFileActions', {timeout: 20000});
+    ok(/non si riesce a mostrare qui/.test(await page.innerText('.ciViewer .ciVFile')) && await page.locator('.ciVFileActions a').count() === 2, 'PDF rovinato: messaggio, «Apri» e «Scarica»');
+    api.objects[pdfRow.storage_path] = good;
     await page.keyboard.press('Escape');
     await page.waitForSelector('.ciViewer', {state: 'detached'});
 
