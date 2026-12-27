@@ -7,7 +7,7 @@ filtri Tutto · Immagini · Video · File.
   (API optyker_client_images_api, migrazione supabase/migrations/*_client_images.sql).
 - Video e file fino a 50 MB: archivio privato «optyker-client-media» con indirizzi firmati dalla funzione
   optyker-client-media (migrazione supabase/migrations/*_client_media.sql); i video hanno miniatura e durata.
-Voce grande con frecce e scorrimento, video con i comandi, documenti con «Apri» e «Scarica», nota, download ed
+Voce grande con frecce e scorrimento, video con i comandi, PDF da sfogliare (PDF.js, vendor/pdfjs-4.10.38), altri documenti con «Apri» e «Scarica», nota, download ed
 eliminazione con copia di recupero. Tutto con le credenziali dell'operatore.
 
 Il passo pubblica client-images.js con l'impronta del contenuto nel nome e lo carica nei tre accessi desktop.
@@ -21,10 +21,12 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / '_site'
+PDFJS = 'vendor/pdfjs-4.10.38'
 MARK = 'OPTYKER_CLIENT_IMAGES_20261221'
 SCRIPT_ID = 'optykerClientImagesJs'
 ENTRIES = ('index.html', 'gestionale-v2/index.html', 'gestionale-v3/index.html')
@@ -61,6 +63,12 @@ def main():
     digest = hashlib.sha256(raw).hexdigest()
     name = 'client-images.' + digest[:12] + '.js'
     (SITE / name).write_bytes(raw)
+    if ("var PDFJS_DIR = '/" + PDFJS + "/'").encode() not in raw:
+        fail('cartella di PDF.js diversa da ' + PDFJS)
+    for needed in ('pdf.min.mjs', 'pdf.worker.min.mjs', 'standard_fonts/LiberationSans-Regular.ttf'):
+        if not (ROOT / PDFJS / needed).is_file():
+            fail('manca ' + PDFJS + '/' + needed)
+    shutil.copytree(ROOT / PDFJS, SITE / PDFJS, dirs_exist_ok=True)
     tag = '<script id="' + SCRIPT_ID + '" defer src="/' + name + '"></script>'
     previous = re.compile(r'<script[^>]*id="' + SCRIPT_ID + r'"[^>]*></script>\n?')
 
