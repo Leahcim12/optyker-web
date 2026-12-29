@@ -1,0 +1,69 @@
+name: Verifica storico acquisti del cliente (Ordini)
+on:
+  push:
+    branches: [storico-acquisti-cliente, main]
+    paths:
+      - 'client-purchases.js'
+      - 'client-dossier.js'
+      - 'scripts/apply_client_purchases_20261229.py'
+      - 'scripts/vercel-build-20261013.sh'
+      - 'supabase/migrations/*_client_purchases.sql'
+      - 'tests/client-purchases*'
+      - 'tests/client-purchases-db/**'
+      - '.github/workflows/client-purchases-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture_only
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: fixture_only
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: API su PostgreSQL con dati sintetici
+        run: |
+          psql -v ON_ERROR_STOP=1 -q -f tests/client-images-db/schema.sql
+          psql -v ON_ERROR_STOP=1 -q -f tests/client-purchases-db/regression.sql
+      - name: Build Vercel completa
+        env:
+          VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
+        run: |
+          bash scripts/vercel-build-20261013.sh
+          for f in _site/index.html _site/gestionale-v2/index.html _site/gestionale-v3/index.html; do
+            test "$(grep -o 'id="optykerClientPurchasesJs"' "$f" | wc -l)" = 1
+          done
+      - name: Pagina reale, computer e iPad (Chromium e WebKit)
+        env:
+          NODE_PATH: /tmp/browser/node_modules
+          SHOTS: client-purchases-check
+        run: |
+          npm install --prefix /tmp/browser playwright@1.55.0
+          /tmp/browser/node_modules/.bin/playwright install --with-deps chromium webkit
+          node tests/client-purchases-real-page.browser.cjs _site
+          ENGINE=webkit node tests/client-purchases-real-page.browser.cjs _site
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: client-purchases-check
+          path: client-purchases-check/
+          retention-days: 3

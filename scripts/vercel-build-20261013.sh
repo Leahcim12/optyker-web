@@ -113,6 +113,13 @@ python scripts/apply_video_converter_20261221.py
 python scripts/apply_client_images_20261221.py
 python scripts/check_desktop_html.py
 
+# Clienti 20261229: in «Ordini», sotto gli ordini online, lo storico degli acquisti in negozio dal carrello della Cassa
+# (anche quelli del vecchio gestionale) e le voci che sono adesso nel carrello. Sola lettura (optyker_client_purchases_api).
+node --check client-purchases.js
+node --test tests/client-purchases.test.cjs
+python scripts/apply_client_purchases_20261229.py
+python scripts/check_desktop_html.py
+
 # Operatori 20261215: Diego Panseri non è più un operatore (account eliminato da optyker_operator_profiles). Esce dal
 # menu utenti del login e da ogni menu operatore: ensureDiego() dell'agenda non lo rimette più. Lo storico nel database
 # (appuntamenti, schede, vendite) conserva il suo nome. Resta l'ultimo passo della build.
